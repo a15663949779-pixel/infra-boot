@@ -21,14 +21,15 @@ public class SysUserDetailsServiceImpl implements UserDetailsService {
         if (user == null) {
             throw new UsernameNotFoundException("用户不存在");
         }
+        var authorization = userService.getAuthorization(user.getId());
         return LoginUser.builder()
                 .userId(user.getId())
                 .username(user.getUsername())
                 .password(user.getPassword())
                 .nickname(user.getNickname())
                 .status(user.getStatus())
-                .roles(userService.getRoleKeys(user.getId()))
-                .permissions(userService.getPermissions(user.getId()))
+                .roles(authorization.roles())
+                .permissions(authorization.permissions())
                 .build();
     }
 }

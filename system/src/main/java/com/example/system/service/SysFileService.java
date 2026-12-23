@@ -1,6 +1,6 @@
 package com.example.system.service;
 
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.example.common.core.PageResult;
 import com.baomidou.mybatisplus.extension.service.IService;
 import com.example.system.domain.dto.FileQueryDTO;
 import com.example.system.domain.entity.SysFile;
@@ -38,7 +38,7 @@ public interface SysFileService extends IService<SysFile> {
     /**
      * 分页查询文件列表
      */
-    Page<SysFileVO> list(FileQueryDTO queryDTO);
+    PageResult<SysFileVO> list(FileQueryDTO queryDTO);
 
     /**
      * 获取文件详情

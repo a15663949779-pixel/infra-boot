@@ -5,7 +5,7 @@
         <span>System</span>
         <h1>菜单管理</h1>
       </div>
-      <el-button type="primary" :icon="Plus" @click="openCreate" round>新增菜单</el-button>
+      <el-button v-if="can('system:menu:add')" type="primary" :icon="Plus" @click="openCreate" round>新增菜单</el-button>
     </div>
 
     <section class="content-section">
@@ -27,10 +27,10 @@
         <el-table-column prop="sort" label="排序" width="90" />
         <el-table-column label="操作" fixed="right" width="170">
           <template #default="{ row }">
-            <el-button link type="primary" @click="openEdit(row)">
+            <el-button v-if="can('system:menu:edit')" link type="primary" @click="openEdit(row)">
               <el-icon><Edit /></el-icon>编辑
             </el-button>
-            <el-button link type="danger" @click="remove(row)">
+            <el-button v-if="can('system:menu:delete')" link type="danger" @click="remove(row)">
               <el-icon><Delete /></el-icon>删除
             </el-button>
           </template>
@@ -92,19 +92,24 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { Plus, Edit, Delete } from '@element-plus/icons-vue'
 import { menuApi } from '../../../api/system'
 import { buildTreeFromFlat } from '../../../utils/menu'
 import { useUserStore } from '../../../stores/user'
-import { resetRoutes, registerRoutes } from '../../../router'
+import { useLatestTask } from '../../../hooks/useLatestTask'
+import { usePermission } from '../../../hooks/usePermission'
+import { confirmAction } from '../../../utils/confirm'
 import { useDict } from '../../../hooks/useDict'
 import DictTag from '../../../components/DictTag/index.vue'
 
 const dicts = useDict('sys_menu_type', 'sys_show_hide')
 
 const userStore = useUserStore()
-const loading = ref(false)
+const listTask = useLatestTask()
+const detailTask = useLatestTask()
+const loading = listTask.pending
+const can = usePermission()
 const saving = ref(false)
 const dialogVisible = ref(false)
 const menus = ref([])
@@ -123,7 +128,15 @@ const levelMap = computed(() => {
   return map
 })
 const dialogTitle = computed(() => (form.id ? '编辑菜单' : '新增菜单'))
-const parentOptions = computed(() => [{ id: 0, menuName: '根目录', children: menuTree.value }])
+const parentOptions = computed(() => {
+  function options(nodes, ancestorDisabled = false) {
+    return nodes.map((node) => {
+      const disabled = ancestorDisabled || node.id === form.id || node.menuType === 2
+      return { ...node, disabled, children: options(node.children || [], disabled) }
+    })
+  }
+  return [{ id: 0, menuName: '根目录', children: options(menuTree.value) }]
+})
 
 const rules = {
   menuName: [{ required: true, message: '请输入菜单名称', trigger: 'blur' }]
@@ -150,27 +163,24 @@ function assignForm(data) {
 }
 
 async function loadData() {
-  loading.value = true
-  try {
-    menus.value = await menuApi.list()
-  } finally {
-    loading.value = false
-  }
+  return listTask.run(() => menuApi.list(), (data) => { menus.value = data || [] })
 }
 
 function openCreate() {
+  detailTask.invalidate()
   assignForm(defaultForm())
   dialogVisible.value = true
 }
 
 async function openEdit(row) {
-  const detail = await menuApi.detail(row.id)
-  assignForm(detail)
-  dialogVisible.value = true
+  await detailTask.run(() => menuApi.detail(row.id), (detail) => {
+    assignForm(detail)
+    dialogVisible.value = true
+  })
 }
 
 async function submit() {
-  await formRef.value.validate()
+  if (saving.value || !await formRef.value.validate().catch(() => false)) return
   saving.value = true
   try {
     const payload = { ...form }
@@ -182,22 +192,18 @@ async function submit() {
     ElMessage.success('保存成功')
     dialogVisible.value = false
     await loadData()
-    await userStore.loadUserContext()
-    resetRoutes()
-    registerRoutes(userStore.menus)
+    await userStore.refreshAuthorization()
   } finally {
     saving.value = false
   }
 }
 
 async function remove(row) {
-  await ElMessageBox.confirm(`确认删除菜单「${row.menuName}」？`, '删除确认', { type: 'warning' })
+  if (!await confirmAction(`确认删除菜单「${row.menuName}」？`)) return
   await menuApi.remove(row.id)
   ElMessage.success('删除成功')
   await loadData()
-  await userStore.loadUserContext()
-  resetRoutes()
-  registerRoutes(userStore.menus)
+  await userStore.refreshAuthorization()
 }
 
 function rowClassName({ row }) {

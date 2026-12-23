@@ -20,6 +20,8 @@ public class AuthorizationScope {
     private final SysRoleMenuMapper roleMenuMapper;
     private final SysUserRoleMapper userRoleMapper;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private EffectiveRoleResolver effectiveRoles;
     public void checkUser(Long userId, boolean deleting) {
         LoginUser actor = actor();
         if (deleting && (Objects.equals(userId, 1L) || Objects.equals(userId, actor.getUserId()))) {
@@ -27,28 +29,16 @@ public class AuthorizationScope {
         }
         if (isAdmin(actor)) return;
         if (Objects.equals(userId, 1L)) deny();
-        List<Long> roles = userRoleMapper.selectList(new LambdaQueryWrapper<SysUserRole>()
-                .eq(SysUserRole::getUserId, userId)).stream().map(SysUserRole::getRoleId).toList();
-        for (Long id : roles) checkRole(id);
+        checkRoles(effectiveRoles == null ? directRoleIds(userId) : effectiveRoles.ids(userId, false), false);
     }
 
     public void checkAssignableRoles(List<Long> roleIds) {
         actor();
-        if (roleIds == null) return;
-        for (Long id : new HashSet<>(roleIds)) {
-            SysRole role = roleMapper.selectById(id);
-            if (role == null || !Objects.equals(role.getStatus(), 1)) deny();
-            checkRole(id);
-        }
+        checkRoles(roleIds, true);
     }
 
     public void checkRole(Long roleId) {
-        LoginUser actor = actor();
-        SysRole role = roleMapper.selectById(roleId);
-        if (role == null) deny();
-        if (isAdmin(actor)) return;
-        if (Objects.equals(roleId, 1L) || "admin".equalsIgnoreCase(role.getRoleKey())) deny();
-        checkMenus(menuIds(roleId));
+        checkRoles(Collections.singletonList(roleId), false);
     }
 
     public void checkRoleKey(String key) {
@@ -68,15 +58,63 @@ public class AuthorizationScope {
         List<SysMenu> menus = menuMapper.selectByIds(requested);
         if (menus.size() != requested.size()) deny();
         if (isAdmin(actor)) return;
-        Set<Long> available = new HashSet<>();
-        List<SysUserRole> links = userRoleMapper.selectList(new LambdaQueryWrapper<SysUserRole>()
-                .eq(SysUserRole::getUserId, actor.getUserId()));
-        for (SysUserRole link : links) {
-            SysRole role = roleMapper.selectById(link.getRoleId());
-            if (role != null && Objects.equals(role.getStatus(), 1)) available.addAll(menuIds(role.getId()));
-        }
+        Set<Long> available = assignableMenus().stream().map(SysMenu::getId)
+                .collect(java.util.stream.Collectors.toSet());
         if (!available.containsAll(requested)) deny();
         for (SysMenu menu : menus) checkPermission(menu.getPerms());
+    }
+
+    /** Context ancestors are safe to grant only when their own permission is already held. */
+    public List<SysMenu> assignableMenus() {
+        LoginUser actor = actor();
+        // The administrator must see inactive nodes too, so editing a role never
+        // silently strips the inactive grants that are already assigned to it.
+        if (isAdmin(actor)) return menuMapper.selectList(new LambdaQueryWrapper<SysMenu>()
+                .orderByAsc(SysMenu::getSort).orderByAsc(SysMenu::getId));
+        List<Long> actorRoleIds;
+        if (effectiveRoles != null) {
+            actorRoleIds = effectiveRoles.ids(actor.getUserId(), true);
+        } else {
+            var direct = directRoleIds(actor.getUserId());
+            actorRoleIds = direct.isEmpty() ? List.of() : roleMapper.selectByIds(direct).stream()
+                    .filter(role -> Objects.equals(role.getStatus(), 1)).map(SysRole::getId).toList();
+        }
+        Set<Long> granted = new HashSet<>(menuIds(actorRoleIds));
+        if (granted.isEmpty()) return List.of();
+        Map<Long, SysMenu> all = new LinkedHashMap<>();
+        menuMapper.selectList(new LambdaQueryWrapper<SysMenu>().eq(SysMenu::getStatus, 1)
+                .orderByAsc(SysMenu::getSort).orderByAsc(SysMenu::getId)).forEach(menu -> all.put(menu.getId(), menu));
+        Set<Long> included = new HashSet<>();
+        for (Long id : granted) {
+            SysMenu menu = all.get(id);
+            Set<Long> path = new HashSet<>();
+            while (menu != null && path.add(menu.getId())) {
+                if (canGrantPermission(actor, menu.getPerms())) included.add(menu.getId());
+                menu = all.get(menu.getParentId());
+            }
+        }
+        return all.values().stream().filter(menu -> included.contains(menu.getId())).toList();
+    }
+
+    public List<SysRole> assignableRoles(List<SysRole> candidates) {
+        LoginUser actor = actor();
+        var enabled = candidates.stream().filter(role -> Objects.equals(role.getStatus(), 1))
+                .filter(role -> !Objects.equals(role.getDeleted(), 1)).toList();
+        if (isAdmin(actor) || enabled.isEmpty()) return enabled;
+        Set<Long> available = assignableMenus().stream().map(SysMenu::getId)
+                .collect(java.util.stream.Collectors.toSet());
+        Map<Long, List<Long>> links = new HashMap<>();
+        roleMenuMapper.selectList(new LambdaQueryWrapper<SysRoleMenu>()
+                .in(SysRoleMenu::getRoleId, enabled.stream().map(SysRole::getId).toList()))
+                .forEach(link -> links.computeIfAbsent(link.getRoleId(), ignored -> new ArrayList<>()).add(link.getMenuId()));
+        return enabled.stream().filter(role -> !Objects.equals(role.getId(), 1L)
+                        && !"admin".equalsIgnoreCase(role.getRoleKey()))
+                .filter(role -> available.containsAll(links.getOrDefault(role.getId(), List.of()))).toList();
+    }
+
+    private boolean canGrantPermission(LoginUser actor, String permission) {
+        return permission == null || permission.isBlank()
+                || (actor.getPermissions() != null && actor.getPermissions().contains(permission.trim()));
     }
 
     public void checkPermission(String permission) {
@@ -85,9 +123,29 @@ public class AuthorizationScope {
         if (actor.getPermissions() == null || !actor.getPermissions().contains(permission.trim())) deny();
     }
 
-    private List<Long> menuIds(Long roleId) {
+    private void checkRoles(List<Long> roleIds, boolean requireActive) {
+        LoginUser actor = actor();
+        if (roleIds == null || roleIds.isEmpty()) return;
+        Set<Long> requested = new LinkedHashSet<>(roleIds);
+        if (requested.contains(null)) deny();
+        List<SysRole> roles = roleMapper.selectByIds(requested);
+        if (roles.size() != requested.size()) deny();
+        if (requireActive && roles.stream().anyMatch(role -> !Objects.equals(role.getStatus(), 1))) deny();
+        if (isAdmin(actor)) return;
+        if (roles.stream().anyMatch(role -> Objects.equals(role.getId(), 1L)
+                || "admin".equalsIgnoreCase(role.getRoleKey()))) deny();
+        checkMenus(menuIds(new ArrayList<>(requested)));
+    }
+
+    private List<Long> directRoleIds(Long userId) {
+        return userRoleMapper.selectList(new LambdaQueryWrapper<SysUserRole>()
+                .eq(SysUserRole::getUserId, userId)).stream().map(SysUserRole::getRoleId).distinct().toList();
+    }
+
+    private List<Long> menuIds(List<Long> roleIds) {
+        if (roleIds.isEmpty()) return List.of();
         return roleMenuMapper.selectList(new LambdaQueryWrapper<SysRoleMenu>()
-                .eq(SysRoleMenu::getRoleId, roleId)).stream().map(SysRoleMenu::getMenuId).toList();
+                .in(SysRoleMenu::getRoleId, roleIds)).stream().map(SysRoleMenu::getMenuId).distinct().toList();
     }
 
     private LoginUser actor() {

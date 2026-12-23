@@ -1,7 +1,12 @@
 import { defineStore } from 'pinia'
+import { toRaw } from 'vue'
 import { getMenuTree, getProfile, login, logout } from '../api/auth'
 import { getToken, removeToken, setToken } from '../utils/auth'
-import { resetRoutes, registerRoutes } from '../router'
+import router, { resetRoutes, registerRoutes } from '../router'
+import { useTagsStore } from './tags'
+import { useDictStore } from './dict'
+
+const contexts = new WeakMap()
 
 export const useUserStore = defineStore('user', {
   state: () => ({
@@ -21,12 +26,33 @@ export const useUserStore = defineStore('user', {
       this.token = data.token
       setToken(data.token)
       await this.loadUserContext()
-      registerRoutes(this.menus)
     },
     async loadUserContext() {
-      const [profile, menus] = await Promise.all([getProfile(), getMenuTree()])
-      this.profile = profile
-      this.menus = menus || []
+      const token = this.token
+      const contextKey = toRaw(this.$state)
+      const existing = contexts.get(contextKey)
+      if (existing?.token === token) return existing.promise
+      const promise = Promise.all([getProfile(), getMenuTree()]).then(([profile, menus]) => {
+        if (!token || this.token !== token) throw new Error('会话已变更')
+        this.profile = profile
+        this.menus = menus || []
+        registerRoutes(this.menus)
+        const paths = new Set(router.getRoutes().filter((route) => route.meta?.title).map((route) => route.path))
+        useTagsStore().visitedViews = useTagsStore().visitedViews.filter((view) => paths.has(view.path))
+      }).finally(() => {
+        if (contexts.get(contextKey)?.promise === promise) contexts.delete(contextKey)
+      })
+      contexts.set(contextKey, { token, promise })
+      return promise
+    },
+    async refreshAuthorization() {
+      await this.loadUserContext()
+      const current = router.currentRoute.value
+      const resolved = router.resolve(current.fullPath)
+      const permission = resolved.meta.permission
+      if (!resolved.meta.title || (permission && !this.permissions.includes(permission))) {
+        await router.replace('/profile')
+      }
     },
     async logoutCurrent() {
       try {
@@ -36,6 +62,9 @@ export const useUserStore = defineStore('user', {
       }
     },
     reset() {
+      contexts.delete(toRaw(this.$state))
+      useTagsStore().removeAll()
+      useDictStore().reset()
       this.token = ''
       this.profile = null
       this.menus = []

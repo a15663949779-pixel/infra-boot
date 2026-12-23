@@ -2,6 +2,7 @@ package com.example.system.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.example.common.core.PageResult;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.example.common.exception.BusinessException;
 import com.example.common.utils.FileUtils;
@@ -24,6 +25,7 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.security.access.AccessDeniedException;
 
 import jakarta.servlet.http.HttpServletResponse;
+import java.util.Map;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -190,9 +192,9 @@ public class SysFileServiceImpl extends ServiceImpl<SysFileMapper, SysFile> impl
     }
 
     @Override
-    public Page<SysFileVO> list(FileQueryDTO queryDTO) {
+    public PageResult<SysFileVO> list(FileQueryDTO queryDTO) {
         requirePermission("system:file:list");
-        Page<SysFile> page = new Page<>(queryDTO.getPageNum(), queryDTO.getPageSize());
+        Page<SysFile> page = queryDTO.toPage(Map.of("fileId", "file_id", "originalName", "original_name", "fileSize", "file_size", "createTime", "create_time"));
         LambdaQueryWrapper<SysFile> wrapper = new LambdaQueryWrapper<>();
 
         if (queryDTO.getOriginalName() != null && !queryDTO.getOriginalName().isEmpty()) {
@@ -211,16 +213,11 @@ public class SysFileServiceImpl extends ServiceImpl<SysFileMapper, SysFile> impl
             wrapper.le(SysFile::getCreateTime, queryDTO.getEndTime());
         }
 
-        wrapper.orderByDesc(SysFile::getCreateTime);
+        wrapper.orderByDesc(SysFile::getCreateTime).orderByDesc(SysFile::getFileId);
 
         Page<SysFile> filePage = page(page, wrapper);
 
-        Page<SysFileVO> voPage = new Page<>(filePage.getCurrent(), filePage.getSize(), filePage.getTotal());
-        voPage.setRecords(filePage.getRecords().stream()
-                .map(this::convertToVO)
-                .collect(Collectors.toList()));
-
-        return voPage;
+        return PageResult.build(filePage, this::convertToVO);
     }
 
     @Override

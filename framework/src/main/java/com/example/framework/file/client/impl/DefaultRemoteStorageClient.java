@@ -1,32 +1,28 @@
 package com.example.framework.file.client.impl;
 
 import com.example.framework.file.client.RemoteStorageClient;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.io.InputStream;
 
 /**
- * 默认远程存储客户端实现（仅打印日志，预留接入 OSS/MinIO）
+ * 未配置 OSS/MinIO 等实现时的占位客户端，拒绝执行以防止误报同步成功。
  */
-@Slf4j
 @Component
 public class DefaultRemoteStorageClient implements RemoteStorageClient {
 
     @Override
     public String upload(String filePath, InputStream inputStream) {
-        log.info("[RemoteStorage] upload: {}", filePath);
-        return null;
+        throw new IllegalStateException("尚未配置远程存储实现，不能上传远程文件");
     }
 
     @Override
     public InputStream download(String filePath) {
-        log.info("[RemoteStorage] download: {}", filePath);
-        return null;
+        throw new IllegalStateException("尚未配置远程存储实现，不能下载远程文件");
     }
 
     @Override
     public void delete(String filePath) {
-        log.info("[RemoteStorage] delete: {}", filePath);
+        throw new IllegalStateException("尚未配置远程存储实现，不能删除远程文件");
     }
 }

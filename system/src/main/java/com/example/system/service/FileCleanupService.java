@@ -1,6 +1,6 @@
 package com.example.system.service;
 
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.example.common.core.PageResult;
 import com.example.system.domain.dto.CleanupLogQueryDTO;
 import com.example.system.domain.vo.SysFileCleanupLogVO;
 
@@ -19,5 +19,5 @@ public interface FileCleanupService {
     /**
      * 分页查询清理日志
      */
-    Page<SysFileCleanupLogVO> listCleanupLogs(CleanupLogQueryDTO queryDTO);
+    PageResult<SysFileCleanupLogVO> listCleanupLogs(CleanupLogQueryDTO queryDTO);
 }

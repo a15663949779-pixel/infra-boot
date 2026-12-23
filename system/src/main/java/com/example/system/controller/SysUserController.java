@@ -31,6 +31,8 @@ import java.util.List;
 public class SysUserController {
 
     private final SysUserService userService;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.example.system.security.AuthorizationScope authorizationScope;
 
     @GetMapping("/profile")
     public Result<UserInfoVO> profile() {
@@ -58,14 +60,16 @@ public class SysUserController {
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAuthority('system:user:query')")
+    @PreAuthorize("hasAnyAuthority('system:user:query', 'system:user:edit')")
     public Result<SysUser> get(@PathVariable("id") Long id) {
+        checkDetailAccess(id);
         return Result.success(userService.getById(id));
     }
 
     @GetMapping("/{id}/roles")
-    @PreAuthorize("hasAuthority('system:user:query')")
+    @PreAuthorize("hasAnyAuthority('system:user:query', 'system:user:edit')")
     public Result<List<Long>> roles(@PathVariable("id") Long id) {
+        checkDetailAccess(id);
         return Result.success(userService.getRoleIds(id));
     }
 
@@ -91,5 +95,13 @@ public class SysUserController {
     public Result<Void> delete(@PathVariable("id") Long id) {
         userService.deleteUser(id);
         return Result.success();
+    }
+
+    private void checkDetailAccess(Long id) {
+        var actor = com.example.common.utils.SecurityUtils.getLoginUser();
+        if (actor == null || actor.getPermissions() == null
+                || !actor.getPermissions().contains("system:user:query")) {
+            authorizationScope.checkUser(id, false);
+        }
     }
 }

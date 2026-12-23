@@ -1,13 +1,12 @@
 package com.example.system.domain.dto;
 
 import lombok.Data;
+import lombok.EqualsAndHashCode;
+import com.example.common.core.PageQuery;
 
 @Data
-public class CleanupLogQueryDTO {
-
-    private Integer pageNum = 1;
-
-    private Integer pageSize = 10;
+@EqualsAndHashCode(callSuper = true)
+public class CleanupLogQueryDTO extends PageQuery {
 
     private String cleanupType;
 

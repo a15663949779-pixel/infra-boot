@@ -29,11 +29,17 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 @Service
 @RequiredArgsConstructor
 public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> implements SysUserService {
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.example.system.security.EffectiveRoleResolver effectiveRoles;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private java.util.List<com.example.common.security.ReferenceGuard> referenceGuards = java.util.List.of();
 
     private final SysUserRoleMapper userRoleMapper;
     private final SysFileMapper sysFileMapper;
@@ -50,12 +56,27 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
 
     @Override
     public List<String> getRoleKeys(Long userId) {
-        return baseMapper.selectRoleKeysByUserId(userId);
+        if (effectiveRoles == null) return baseMapper.selectRoleKeysByUserId(userId);
+        List<Long> ids = effectiveRoles.ids(userId,true);
+        return ids.isEmpty() ? List.of() : baseMapper.selectRoleKeysByRoleIds(ids);
     }
 
     @Override
     public Set<String> getPermissions(Long userId) {
-        return baseMapper.selectPermissionsByUserId(userId);
+        if (effectiveRoles == null) return baseMapper.selectPermissionsByUserId(userId);
+        List<Long> ids = effectiveRoles.ids(userId,true);
+        return ids.isEmpty() ? Set.of() : baseMapper.selectPermissionsByRoleIds(ids);
+    }
+
+    @Override
+    public com.example.system.security.UserAuthorization getAuthorization(Long userId) {
+        if (effectiveRoles == null) return SysUserService.super.getAuthorization(userId);
+        var roles = effectiveRoles.resolve(userId, true);
+        var ids = roles.stream().map(com.example.system.domain.entity.SysRole::getId).toList();
+        return new com.example.system.security.UserAuthorization(
+                roles.stream().map(com.example.system.domain.entity.SysRole::getRoleKey)
+                        .filter(StringUtils::hasText).distinct().toList(),
+                ids.isEmpty() ? Set.of() : baseMapper.selectPermissionsByRoleIds(ids));
     }
 
     @Override
@@ -150,7 +171,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
 
     @Override
     public PageResult<SysUser> selectUserPage(UserQueryDTO query) {
-        IPage<SysUser> page = query.toPage();
+        IPage<SysUser> page = query.toPage(Map.of("id", "id", "username", "username", "phone", "phone", "status", "status", "createTime", "create_time"));
 
         LambdaQueryWrapper<SysUser> wrapper = new LambdaQueryWrapper<SysUser>()
                 .like(StringUtils.hasText(query.getUsername()), SysUser::getUsername, query.getUsername())
@@ -164,6 +185,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void saveUser(UserSaveDTO dto) {
+        referenceGuards.forEach(com.example.common.security.ReferenceGuard::lock);
         authorizationScope.checkAssignableRoles(dto.getRoleIds());
         if (getByUsername(dto.getUsername()) != null) {
             throw new BusinessException("用户名已存在");
@@ -179,6 +201,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void updateUser(UserSaveDTO dto) {
+        referenceGuards.forEach(com.example.common.security.ReferenceGuard::lock);
         authorizationScope.checkUser(dto.getId(), false);
         authorizationScope.checkAssignableRoles(dto.getRoleIds());
         if (Long.valueOf(1L).equals(dto.getId()) && (!Integer.valueOf(1).equals(dto.getStatus())
@@ -204,7 +227,9 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void deleteUser(Long id) {
+        referenceGuards.forEach(com.example.common.security.ReferenceGuard::lock);
         authorizationScope.checkUser(id, true);
+        referenceGuards.forEach(g -> g.user(id));
         removeById(id);
         userRoleMapper.delete(new LambdaQueryWrapper<SysUserRole>().eq(SysUserRole::getUserId, id));
     }
@@ -214,7 +239,7 @@ public class SysUserServiceImpl extends ServiceImpl<SysUserMapper, SysUser> impl
         if (roleIds == null || roleIds.isEmpty()) {
             return;
         }
-        roleIds.forEach(roleId -> {
+        roleIds.stream().distinct().forEach(roleId -> {
             SysUserRole userRole = new SysUserRole();
             userRole.setUserId(userId);
             userRole.setRoleId(roleId);

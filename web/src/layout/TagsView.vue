@@ -28,6 +28,7 @@
       <el-input
         v-model="searchKey"
         placeholder="搜索菜单…"
+        aria-label="搜索页面菜单"
         clearable
         size="small"
         class="menu-search-input"
@@ -66,6 +67,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Search } from '@element-plus/icons-vue'
 import { useTagsStore } from '../stores/tags'
+import { routeRevision } from '../router'
 
 const route = useRoute()
 const router = useRouter()
@@ -93,14 +95,15 @@ onUnmounted(() => {
   document.removeEventListener('mousedown', dismissContext)
 })
 
-const searchableRoutes = computed(() =>
-  router.getRoutes()
+const searchableRoutes = computed(() => {
+  routeRevision.value
+  return router.getRoutes()
     .filter((r) => r.meta?.title && r.path !== '/' && !r.path.includes(':'))
     .map((r) => ({ menuName: r.meta.title, fullPath: r.path }))
-)
+})
 
 watch(
-  () => route.path,
+  () => route.fullPath,
   () => {
     tagsStore.addView(route)
     scrollToActive()
@@ -138,17 +141,18 @@ function closeOthers() {
 
 function closeAll() {
   tagsStore.removeAll()
+  tagsStore.addView(route)
   contextVisible.value = false
 }
 
 function openContext(e, tag) {
   contextTag.value = tag
-  contextStyle.value = { left: e.clientX + 'px', top: e.clientY + 'px' }
+  contextStyle.value = { left: Math.max(8, Math.min(e.clientX, window.innerWidth - 152)) + 'px', top: Math.max(8, Math.min(e.clientY, window.innerHeight - 96)) + 'px' }
   contextVisible.value = true
 }
 
 function onWheel(e) {
-  scrollRef.value.scrollLeft += e.deltaY
+  scrollRef.value.scrollLeft += e.deltaX || e.deltaY
 }
 
 function scrollToActive() {

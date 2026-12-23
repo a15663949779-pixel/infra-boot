@@ -15,6 +15,11 @@
     <dependencies>
         <dependency>
             <groupId>com.example</groupId>
+            <artifactId>organization</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.example</groupId>
             <artifactId>common</artifactId>
             <version>${project.version}</version>
         </dependency>
@@ -52,6 +57,13 @@
                 <configuration>
                     <mainClass>com.example.admin.AdminApplication</mainClass>
                 </configuration>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>repackage</goal>
+                        </goals>
+                    </execution>
+                </executions>
             </plugin>
         </plugins>
     </build>

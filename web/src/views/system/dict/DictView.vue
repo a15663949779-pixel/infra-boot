@@ -6,8 +6,8 @@
         <h1>字典管理</h1>
       </div>
       <div>
-        <el-button type="danger" plain @click="handleClearCache" round>刷新缓存</el-button>
-        <el-button type="primary" :icon="Plus" @click="openTypeDialog()" round>新增类型</el-button>
+        <el-button v-if="can('system:dict:remove')" type="danger" plain @click="handleClearCache" round>刷新缓存</el-button>
+        <el-button v-if="can('system:dict:add')" type="primary" :icon="Plus" @click="openTypeDialog()" round>新增类型</el-button>
       </div>
     </div>
 
@@ -25,11 +25,14 @@
             <el-input v-model.trim="typeQuery.dictType" placeholder="字典类型" clearable style="width: 140px" @keyup.enter="searchTypes" />
           </el-form-item>
           <el-form-item>
+            <el-select v-model="typeQuery.status" placeholder="全部状态" clearable style="width:100px"><el-option label="正常" :value="1" /><el-option label="停用" :value="0" /></el-select>
+          </el-form-item>
+          <el-form-item>
             <el-button type="primary" :icon="Search" @click="searchTypes" round>搜索</el-button>
           </el-form-item>
         </el-form>
 
-        <el-table v-loading="typeLoading" :data="typeList" highlight-current-row @current-change="handleTypeSelect">
+        <el-table v-loading="typeLoading" :data="typeList" row-key="dictId" :current-row-key="selectedType?.dictId" highlight-current-row @current-change="handleTypeSelect">
           <el-table-column prop="dictName" label="名称" min-width="100" />
           <el-table-column prop="dictType" label="类型编码" min-width="130" show-overflow-tooltip />
           <el-table-column prop="status" label="状态" width="70">
@@ -41,28 +44,24 @@
           </el-table-column>
           <el-table-column label="操作" width="120" fixed="right">
             <template #default="{ row }">
-              <el-button link type="primary" @click.stop="openTypeDialog(row)">
+              <el-button v-if="can('system:dict:edit')" link type="primary" @click.stop="openTypeDialog(row)">
                 <el-icon><Edit /></el-icon>编辑
               </el-button>
-              <el-button link type="danger" @click.stop="removeType(row)">
+              <el-button v-if="can('system:dict:remove')" link type="danger" @click.stop="removeType(row)">
                 <el-icon><Delete /></el-icon>删除
               </el-button>
             </template>
           </el-table-column>
         </el-table>
 
-        <div class="pagination-wrapper">
-          <el-pagination
-            v-model:current-page="typeQuery.pageNum"
-            v-model:page-size="typeQuery.pageSize"
-            :page-sizes="[10, 20, 50]"
-            :total="typeTotal"
-            layout="total, prev, pager"
-            small
-            @size-change="fetchTypes"
-            @current-change="fetchTypes"
-          />
-        </div>
+        <Pagination
+          v-model:pageNum="typeQuery.pageNum"
+          v-model:pageSize="typeQuery.pageSize"
+          :total="typeTotal"
+          layout="total, sizes, prev, pager, next"
+          small
+          @pagination="fetchTypes"
+        />
       </section>
 
       <!-- Right: Dict Data -->
@@ -73,7 +72,7 @@
             <el-tag size="small" type="info" effect="plain" style="margin-left: 8px">{{ selectedType.dictType }}</el-tag>
           </h3>
           <h3 v-else class="panel-title placeholder">请选择左侧字典类型</h3>
-          <el-button v-if="selectedType" type="primary" :icon="Plus" size="small" @click="openDataDialog()" round>新增数据</el-button>
+          <el-button v-if="selectedType && can('system:dict:add')" type="primary" :icon="Plus" size="small" @click="openDataDialog()" round>新增数据</el-button>
         </div>
 
         <template v-if="selectedType">
@@ -110,28 +109,24 @@
             </el-table-column>
             <el-table-column label="操作" width="120" fixed="right">
               <template #default="{ row }">
-                <el-button link type="primary" @click="openDataDialog(row)">
+                <el-button v-if="can('system:dict:edit')" link type="primary" @click="openDataDialog(row)">
                   <el-icon><Edit /></el-icon>编辑
                 </el-button>
-                <el-button link type="danger" @click="removeData(row)">
+                <el-button v-if="can('system:dict:remove')" link type="danger" @click="removeData(row)">
                   <el-icon><Delete /></el-icon>删除
                 </el-button>
               </template>
             </el-table-column>
           </el-table>
 
-          <div class="pagination-wrapper">
-            <el-pagination
-              v-model:current-page="dataQuery.pageNum"
-              v-model:page-size="dataQuery.pageSize"
-              :page-sizes="[10, 20, 50]"
-              :total="dataTotal"
-              layout="total, sizes, prev, pager, next"
-              small
-              @size-change="fetchData"
-              @current-change="fetchData"
-            />
-          </div>
+          <Pagination
+            v-model:pageNum="dataQuery.pageNum"
+            v-model:pageSize="dataQuery.pageSize"
+            :total="dataTotal"
+            layout="total, sizes, prev, pager, next"
+            small
+            @pagination="fetchData"
+          />
         </template>
         <el-empty v-else description="请在左侧选择一个字典类型" />
       </section>
@@ -199,17 +194,25 @@
 
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { Plus, Search, Edit, Delete } from '@element-plus/icons-vue'
 import { dictTypeApi, dictDataApi } from '../../../api/system'
 import { useDictStore } from '../../../stores/dict'
+import Pagination from '../../../components/Pagination/index.vue'
+import { useLatestTask } from '../../../hooks/useLatestTask'
+import { usePermission } from '../../../hooks/usePermission'
+import { confirmAction } from '../../../utils/confirm'
 
 const dictStore = useDictStore()
 
-const typeLoading = ref(false)
+const typeTask = useLatestTask()
+const dataTask = useLatestTask()
+const detailTask = useLatestTask()
+const typeLoading = typeTask.pending
+const can = usePermission()
 const typeList = ref([])
 const typeTotal = ref(0)
-const typeQuery = reactive({ dictName: '', dictType: '', status: 1, pageNum: 1, pageSize: 20 })
+const typeQuery = reactive({ dictName: '', dictType: '', status: undefined, pageNum: 1, pageSize: 20 })
 const typeDialogVisible = ref(false)
 const typeSaving = ref(false)
 const typeFormRef = ref()
@@ -221,7 +224,7 @@ const typeRules = {
 }
 
 const selectedType = ref(null)
-const dataLoading = ref(false)
+const dataLoading = dataTask.pending
 const dataList = ref([])
 const dataTotal = ref(0)
 const dataQuery = reactive({ dictType: '', dictLabel: '', status: undefined, pageNum: 1, pageSize: 20 })
@@ -251,14 +254,25 @@ function listClassToTag(cls) {
 onMounted(fetchTypes)
 
 async function fetchTypes() {
-  typeLoading.value = true
-  try {
-    const res = await dictTypeApi.list(typeQuery)
-    typeList.value = res.records
+  return typeTask.run(() => dictTypeApi.list({ ...typeQuery }), (res) => {
+    typeList.value = res.list || []
+    typeQuery.pageNum = res.total ? res.pageNum : 1
+    typeQuery.pageSize = res.pageSize
     typeTotal.value = Number(res.total)
-  } finally {
-    typeLoading.value = false
-  }
+    if (selectedType.value) {
+      const selected = typeList.value.find((item) => item.dictId === selectedType.value.dictId)
+      if (selected) selectedType.value = selected
+      else clearSelection()
+    }
+  })
+}
+
+function clearSelection() {
+  dataTask.invalidate()
+  selectedType.value = null
+  dataQuery.dictType = ''
+  dataList.value = []
+  dataTotal.value = 0
 }
 
 function searchTypes() {
@@ -267,23 +281,25 @@ function searchTypes() {
 }
 
 function handleTypeSelect(row) {
-  if (!row) return
+  if (!row || row.dictId === selectedType.value?.dictId) return
+  dataList.value = []
+  dataTotal.value = 0
   selectedType.value = row
   dataQuery.dictType = row.dictType
   dataQuery.pageNum = 1
+  dataQuery.dictLabel = ''
+  dataQuery.status = undefined
   fetchData()
 }
 
 async function fetchData() {
   if (!dataQuery.dictType) return
-  dataLoading.value = true
-  try {
-    const res = await dictDataApi.list(dataQuery)
-    dataList.value = res.records
+  return dataTask.run(() => dictDataApi.list({ ...dataQuery }), (res) => {
+    dataList.value = res.list || []
+    dataQuery.pageNum = res.total ? res.pageNum : 1
+    dataQuery.pageSize = res.pageSize
     dataTotal.value = Number(res.total)
-  } finally {
-    dataLoading.value = false
-  }
+  })
 }
 
 function searchData() {
@@ -293,16 +309,19 @@ function searchData() {
 
 async function openTypeDialog(row) {
   if (row) {
-    const detail = await dictTypeApi.detail(row.dictId)
-    Object.assign(typeForm, defaultTypeForm(), detail)
+    await detailTask.run(() => dictTypeApi.detail(row.dictId), (detail) => {
+      Object.assign(typeForm, defaultTypeForm(), detail)
+      typeDialogVisible.value = true
+    })
   } else {
+    detailTask.invalidate()
     Object.assign(typeForm, defaultTypeForm())
+    typeDialogVisible.value = true
   }
-  typeDialogVisible.value = true
 }
 
 async function submitType() {
-  await typeFormRef.value.validate()
+  if (typeSaving.value || !await typeFormRef.value.validate().catch(() => false)) return
   typeSaving.value = true
   try {
     if (typeForm.dictId) {
@@ -312,6 +331,7 @@ async function submitType() {
     }
     ElMessage.success('保存成功')
     typeDialogVisible.value = false
+    dictStore.removeDict(typeForm.dictType)
     await fetchTypes()
   } finally {
     typeSaving.value = false
@@ -319,12 +339,12 @@ async function submitType() {
 }
 
 async function removeType(row) {
-  await ElMessageBox.confirm(`确认删除字典类型「${row.dictName}」？`, '提示', { type: 'warning' })
+  if (!await confirmAction(`确认删除字典类型「${row.dictName}」及其数据？`)) return
   await dictTypeApi.remove(row.dictId)
+  dictStore.removeDict(row.dictType)
   ElMessage.success('删除成功')
   if (selectedType.value?.dictId === row.dictId) {
-    selectedType.value = null
-    dataList.value = []
+    clearSelection()
   }
   await fetchTypes()
 }
@@ -340,7 +360,7 @@ function openDataDialog(row) {
 }
 
 async function submitData() {
-  await dataFormRef.value.validate()
+  if (dataSaving.value || !await dataFormRef.value.validate().catch(() => false)) return
   dataSaving.value = true
   try {
     if (dataForm.dictCode) {
@@ -358,7 +378,7 @@ async function submitData() {
 }
 
 async function removeData(row) {
-  await ElMessageBox.confirm(`确认删除字典数据「${row.dictLabel}」？`, '提示', { type: 'warning' })
+  if (!await confirmAction(`确认删除字典数据「${row.dictLabel}」？`)) return
   await dictDataApi.remove(row.dictCode)
   ElMessage.success('删除成功')
   dictStore.removeDict(row.dictType)
@@ -403,5 +423,13 @@ async function handleClearCache() {
   color: var(--el-text-color-placeholder);
   font-weight: 400;
   font-size: 14px;
+}
+@media (max-width: 1200px) {
+  .dict-layout { flex-direction: column; }
+  .dict-type-panel, .dict-data-panel { flex: 1 1 auto; width: 100%; }
+}
+@media (max-width: 600px) {
+  .panel-header { align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+  .panel-title { flex-wrap: wrap; gap: 6px; line-height: 1.6; }
 }
 </style>

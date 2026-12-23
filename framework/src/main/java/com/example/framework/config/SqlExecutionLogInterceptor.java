@@ -1,22 +1,18 @@
 package com.example.framework.config;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.apache.ibatis.executor.Executor;
 import org.apache.ibatis.mapping.BoundSql;
 import org.apache.ibatis.mapping.MappedStatement;
-import org.apache.ibatis.mapping.ParameterMapping;
-import org.apache.ibatis.plugin.Interceptor;
-import org.apache.ibatis.plugin.Intercepts;
-import org.apache.ibatis.plugin.Invocation;
-import org.apache.ibatis.plugin.Signature;
-import org.apache.ibatis.reflection.MetaObject;
-import org.apache.ibatis.reflection.SystemMetaObject;
+import org.apache.ibatis.plugin.*;
 import org.apache.ibatis.session.ResultHandler;
 import org.apache.ibatis.session.RowBounds;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.stereotype.Component;
 
-import java.util.List;
-import java.util.stream.Collectors;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 @Component
 @EnableConfigurationProperties(SqlLogProperties.class)
@@ -31,7 +27,10 @@ import java.util.stream.Collectors;
         })
 })
 public class SqlExecutionLogInterceptor implements Interceptor {
-
+    private static final Logger log = LoggerFactory.getLogger("sql.monitor");
+    // Prepared bindings are never inspected; dynamically embedded SQL literals are hidden too.
+    private static final Pattern LITERALS = Pattern.compile("'(?:''|\\\\.|[^'\\\\])*'|\"(?:\"\"|\\\\.|[^\"\\\\])*\"");
+    private static final Pattern WHITESPACE = Pattern.compile("\\s+");
     private final SqlLogProperties properties;
 
     public SqlExecutionLogInterceptor(SqlLogProperties properties) {
@@ -40,79 +39,34 @@ public class SqlExecutionLogInterceptor implements Interceptor {
 
     @Override
     public Object intercept(Invocation invocation) throws Throwable {
-        if ("off".equals(properties.getMode())) {
-            return invocation.proceed();
-        }
-
-        long start = System.currentTimeMillis();
-        MappedStatement mappedStatement = (MappedStatement) invocation.getArgs()[0];
-        Object parameter = invocation.getArgs().length > 1 ? invocation.getArgs()[1] : null;
-        BoundSql boundSql = resolveBoundSql(invocation, mappedStatement, parameter);
-        String sql = boundSql.getSql().replaceAll("\\s+", " ").trim();
-        String params = resolveParams(boundSql, parameter);
-
+        String mode = properties.getMode();
+        if ("off".equalsIgnoreCase(mode) || !log.isInfoEnabled()) return invocation.proceed();
+        long started = System.nanoTime();
+        MappedStatement statement = (MappedStatement) invocation.getArgs()[0];
+        Throwable failure = null;
         try {
-            Object result = invocation.proceed();
-            long cost = System.currentTimeMillis() - start;
-            log(mappedStatement.getId(), sql, params, cost, "SUCCESS", null);
-            return result;
+            return invocation.proceed();
         } catch (Throwable ex) {
-            long cost = System.currentTimeMillis() - start;
-            log(mappedStatement.getId(), sql, params, cost, "FAILED", getRootMessage(ex));
+            failure = ex;
             throw ex;
+        } finally {
+            long cost = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+            String status = failure == null ? "SUCCESS" : "FAILED";
+            // JDBC exception messages can contain rejected credentials and submitted values.
+            if ("detail".equalsIgnoreCase(mode)) {
+                String sql = "[unavailable]";
+                try {
+                    Object[] args = invocation.getArgs();
+                    BoundSql bound = args.length >= 6 && args[5] instanceof BoundSql existing
+                            ? existing : statement.getBoundSql(args[1]);
+                    sql = WHITESPACE.matcher(LITERALS.matcher(bound.getSql()).replaceAll("'***'")).replaceAll(" ").trim();
+                } catch (RuntimeException ignored) {
+                    // Logging must not turn a successful SQL operation into a failure.
+                }
+                log.info("[SQL] {} | {} ms | {} | SQL={} | bindings=[redacted]", statement.getId(), cost, status, sql);
+            } else {
+                log.info("[SQL] {} | {} ms | {}", statement.getId(), cost, status);
+            }
         }
-    }
-
-    private void log(String mapperId, String sql, String params, long cost, String status, String errorMsg) {
-        if ("detail".equals(properties.getMode())) {
-            System.out.printf("""
-
-                    [SQL执行监听]
-                    Mapper : %s
-                    SQL    : %s
-                    Params : %s
-                    Time   : %d ms
-                    Status : %s%s
-                    """, mapperId, sql, params, cost, status, errorMsg != null ? " - " + errorMsg : "");
-        } else {
-            System.out.printf("[SQL] %s | %d ms | %s%n", mapperId, cost, status);
-        }
-    }
-
-    private BoundSql resolveBoundSql(Invocation invocation, MappedStatement mappedStatement, Object parameter) {
-        Object[] args = invocation.getArgs();
-        if (args.length >= 6 && args[5] instanceof BoundSql boundSql) {
-            return boundSql;
-        }
-        return mappedStatement.getBoundSql(parameter);
-    }
-
-    private String resolveParams(BoundSql boundSql, Object parameter) {
-        List<ParameterMapping> mappings = boundSql.getParameterMappings();
-        if (mappings == null || mappings.isEmpty()) {
-            return "[]";
-        }
-        MetaObject metaObject = parameter == null ? null : SystemMetaObject.forObject(parameter);
-        return mappings.stream()
-                .map(mapping -> mapping.getProperty() + "=" + resolveValue(boundSql, metaObject, mapping.getProperty()))
-                .collect(Collectors.joining(", ", "[", "]"));
-    }
-
-    private Object resolveValue(BoundSql boundSql, MetaObject metaObject, String property) {
-        if (boundSql.hasAdditionalParameter(property)) {
-            return boundSql.getAdditionalParameter(property);
-        }
-        if (metaObject != null && metaObject.hasGetter(property)) {
-            return metaObject.getValue(property);
-        }
-        return null;
-    }
-
-    private String getRootMessage(Throwable ex) {
-        Throwable root = ex;
-        while (root.getCause() != null) {
-            root = root.getCause();
-        }
-        return root.getMessage();
     }
 }

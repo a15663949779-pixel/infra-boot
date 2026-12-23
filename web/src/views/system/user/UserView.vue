@@ -5,7 +5,7 @@
         <span>System</span>
         <h1>用户管理</h1>
       </div>
-      <el-button type="primary" :icon="Plus" @click="openCreate" round>新增用户</el-button>
+      <el-button v-if="can('system:user:add')" type="primary" :icon="Plus" @click="openCreate" round>新增用户</el-button>
     </div>
 
     <section class="content-section">
@@ -48,10 +48,10 @@
         <el-table-column prop="createTime" label="创建时间" min-width="170" />
         <el-table-column label="操作" fixed="right" width="160">
           <template #default="{ row }">
-            <el-button link type="primary" @click="openEdit(row)">
+            <el-button v-if="can('system:user:edit')" link type="primary" @click="openEdit(row)">
               <el-icon><Edit /></el-icon>编辑
             </el-button>
-            <el-button link type="danger" @click="remove(row)">
+            <el-button v-if="can('system:user:delete') && row.id !== 1 && row.id !== userStore.profile?.userId" link type="danger" @click="remove(row)">
               <el-icon><Delete /></el-icon>删除
             </el-button>
           </template>
@@ -105,16 +105,24 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { Plus, Search, Refresh, Edit, Delete } from '@element-plus/icons-vue'
 import { roleApi, userApi } from '../../../api/system'
 import { useDict } from '../../../hooks/useDict'
 import DictTag from '../../../components/DictTag/index.vue'
 import Pagination from '../../../components/Pagination/index.vue'
+import { useLatestTask } from '../../../hooks/useLatestTask'
+import { usePermission } from '../../../hooks/usePermission'
+import { confirmAction } from '../../../utils/confirm'
+import { useUserStore } from '../../../stores/user'
 
 const dicts = useDict('sys_normal_disable')
 
-const loading = ref(false)
+const listTask = useLatestTask()
+const detailTask = useLatestTask()
+const loading = listTask.pending
+const can = usePermission()
+const userStore = useUserStore()
 const saving = ref(false)
 const dialogVisible = ref(false)
 const users = ref([])
@@ -154,18 +162,16 @@ function assignForm(data) {
 }
 
 async function loadData() {
-  loading.value = true
-  try {
-    const res = await userApi.list(queryParams)
+  return listTask.run(() => userApi.list({ ...queryParams }), (res) => {
     users.value = res.list || []
+    queryParams.pageNum = res.total ? res.pageNum : 1
+    queryParams.pageSize = res.pageSize
     total.value = res.total || 0
-  } finally {
-    loading.value = false
-  }
+  })
 }
 
 async function loadRoles() {
-  roles.value = await roleApi.all() || []
+  roles.value = await roleApi.options() || []
 }
 
 function handleQuery() {
@@ -181,19 +187,22 @@ function resetQuery() {
   loadData()
 }
 
-function openCreate() {
-  assignForm(defaultForm())
-  dialogVisible.value = true
+async function openCreate() {
+  await detailTask.run(loadRoles, () => {
+    assignForm(defaultForm())
+    dialogVisible.value = true
+  })
 }
 
 async function openEdit(row) {
-  const [detail, roleIds] = await Promise.all([userApi.detail(row.id), userApi.roles(row.id)])
-  assignForm({ ...detail, password: '', roleIds: roleIds || [] })
-  dialogVisible.value = true
+  await detailTask.run(() => Promise.all([userApi.detail(row.id), userApi.roles(row.id), loadRoles()]), ([detail, roleIds]) => {
+    assignForm({ ...detail, password: '', roleIds: roleIds || [] })
+    dialogVisible.value = true
+  })
 }
 
 async function submit() {
-  await formRef.value.validate()
+  if (saving.value || !await formRef.value.validate().catch(() => false)) return
   saving.value = true
   try {
     const payload = { ...form }
@@ -207,6 +216,7 @@ async function submit() {
     }
     ElMessage.success('保存成功')
     dialogVisible.value = false
+    await userStore.refreshAuthorization()
     await loadData()
   } finally {
     saving.value = false
@@ -214,14 +224,14 @@ async function submit() {
 }
 
 async function remove(row) {
-  await ElMessageBox.confirm(`确认删除用户「${row.username}」？`, '删除确认', { type: 'warning' })
+  if (!await confirmAction(`确认删除用户「${row.username}」？`)) return
   await userApi.remove(row.id)
   ElMessage.success('删除成功')
+  await userStore.refreshAuthorization()
   await loadData()
 }
 
 onMounted(() => {
-  loadRoles()
   loadData()
 })
 </script>

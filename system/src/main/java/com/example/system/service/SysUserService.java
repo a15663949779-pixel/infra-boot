@@ -20,6 +20,10 @@ public interface SysUserService extends IService<SysUser> {
 
     Set<String> getPermissions(Long userId);
 
+    default com.example.system.security.UserAuthorization getAuthorization(Long userId) {
+        return new com.example.system.security.UserAuthorization(getRoleKeys(userId), getPermissions(userId));
+    }
+
     List<Long> getRoleIds(Long userId);
 
     UserInfoVO getCurrentUserInfo();

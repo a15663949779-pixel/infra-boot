@@ -1,6 +1,7 @@
 package com.example.system.controller;
 
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.example.common.core.PageResult;
+import com.example.system.domain.dto.OperLogQueryDTO;
 import com.example.common.annotation.Log;
 import com.example.common.core.Result;
 import com.example.common.enums.BusinessType;
@@ -19,18 +20,8 @@ public class SysOperLogController {
 
     @GetMapping("/list")
     @PreAuthorize("hasAuthority('system:operlog:list')")
-    public Result<Page<SysOperLog>> list(
-            @RequestParam(value = "title", required = false) String title,
-            @RequestParam(value = "operName", required = false) String operName,
-            @RequestParam(value = "businessType", required = false) String businessType,
-            @RequestParam(value = "status", required = false) Integer status,
-            @RequestParam(value = "beginTime", required = false) String beginTime,
-            @RequestParam(value = "endTime", required = false) String endTime,
-            @RequestParam(value = "pageNum", defaultValue = "1") Integer pageNum,
-            @RequestParam(value = "pageSize", defaultValue = "10") Integer pageSize) {
-        Page<SysOperLog> page = sysOperLogService.listLogs(title, operName, businessType,
-                status, beginTime, endTime, pageNum, pageSize);
-        return Result.success(page);
+    public Result<PageResult<SysOperLog>> list(OperLogQueryDTO query) {
+        return Result.success(sysOperLogService.listLogs(query));
     }
 
     @DeleteMapping("/{ids}")

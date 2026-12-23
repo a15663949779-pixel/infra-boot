@@ -17,4 +17,18 @@
           and m.menu_type in (0, 1)
         order by m.parent_id asc, m.sort asc, m.id asc
     </select>
+
+    <select id="selectMenusByRoleIds" resultType="com.example.system.domain.entity.SysMenu">
+        select distinct m.*
+        from sys_menu m
+        inner join sys_role_menu rm on rm.menu_id = m.id
+        inner join sys_role r on r.id = rm.role_id
+        where r.id in <foreach collection="roleIds" item="rid" open="(" separator="," close=")">#{rid}</foreach>
+          and r.status = 1
+          and r.deleted = 0
+          and m.status = 1
+          and m.deleted = 0
+          and m.menu_type in (0, 1)
+        order by m.parent_id asc, m.sort asc, m.id asc
+    </select>
 </mapper>

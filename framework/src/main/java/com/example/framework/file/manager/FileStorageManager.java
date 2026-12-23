@@ -31,6 +31,10 @@ public class FileStorageManager {
     public FileStorageManager(FileProperties properties, RemoteStorageClient remoteClient) {
         this.properties = properties;
         this.remoteClient = remoteClient;
+        if (properties.getRemote().isEnabled()
+                && remoteClient instanceof com.example.framework.file.client.impl.DefaultRemoteStorageClient) {
+            throw new IllegalStateException("启用远程存储前必须配置 RemoteStorageClient 实现");
+        }
     }
 
     /**

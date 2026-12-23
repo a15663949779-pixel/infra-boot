@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '../stores/user'
 import { getToken } from '../utils/auth'
@@ -35,16 +36,17 @@ const router = createRouter({
   routes
 })
 
-let routesRegistered = false
+export const routeRevision = ref(0)
 const staticPaths = new Set(['profile'])
 
 export function registerRoutes(menus) {
   resetRoutes()
   addMenuRoutes(menus, '')
+  routeRevision.value++
 }
 
 export function resetRoutes() {
-  routesRegistered = false
+  routeRevision.value++
   router.getRoutes().forEach((route) => {
     if (route.name?.toString().startsWith('Menu')) {
       router.removeRoute(route.name)
@@ -93,11 +95,10 @@ router.beforeEach(async (to) => {
   if (!userStore.profile) {
     try {
       await userStore.loadUserContext()
-      registerRoutes(userStore.menus)
       const originalPath = to.redirectedFrom?.fullPath || to.fullPath
       if (originalPath === '/' || originalPath === '/dashboard') {
         const target = findDashboardChildPath(userStore.menus)
-        if (target) return target
+        return target || '/profile'
       }
       return originalPath
     } catch (error) {
@@ -107,31 +108,28 @@ router.beforeEach(async (to) => {
   }
   if (to.path === '/' || to.path === '/dashboard') {
     const target = findDashboardChildPath(userStore.menus)
-    if (target) return target
+    return target || '/profile'
   }
   const permission = to.meta.permission
   if (permission && !userStore.permissions.includes(permission)) {
     ElMessage.warning('当前账号没有访问该页面的权限')
-    return '/'
+    return '/profile'
   }
   return true
 })
 
 function findDashboardChildPath(menus) {
-  const dashboard = menus.find((m) => m.path === '/dashboard' && m.menuType === 0)
-  if (!dashboard?.children?.length) return null
-  for (const child of dashboard.children) {
-    if (child.visible !== 0 && child.menuType !== 2) {
-      return buildChildPath(dashboard, child)
+  function find(nodes) {
+    for (const menu of nodes) {
+      if (menu.visible === 0 || menu.menuType === 2) continue
+      if (router.hasRoute(`Menu${menu.id}`)) return router.resolve({ name: `Menu${menu.id}` }).path
+      const child = find(menu.children || [])
+      if (child) return child
     }
+    return null
   }
-  return null
-}
-
-function buildChildPath(parent, child) {
-  if (!child.path) return parent.path
-  if (child.path.startsWith('/')) return child.path
-  return `${parent.path}/${child.path}`.replace(/\/+/g, '/')
+  const dashboard = menus.find((menu) => menu.path === '/dashboard')
+  return (dashboard && find([dashboard])) || find(menus)
 }
 
 export default router

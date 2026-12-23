@@ -10,7 +10,7 @@ export default defineConfig({
         target: 'http://localhost:8080',
         changeOrigin: true
       },
-      '/profile': {
+      '/profile/': {
         target: 'http://localhost:8080/api',
         changeOrigin: true
       }

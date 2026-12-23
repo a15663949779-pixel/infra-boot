@@ -27,6 +27,14 @@ import java.util.List;
 public class SysMenuController {
 
     private final SysMenuService menuService;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.example.system.security.AuthorizationScope authorizationScope;
+
+    @GetMapping("/options")
+    @PreAuthorize("hasAnyAuthority('system:role:add', 'system:role:edit')")
+    public Result<List<SysMenu>> options() {
+        return Result.success(authorizationScope.assignableMenus());
+    }
 
     @GetMapping("/tree")
     public Result<List<MenuTreeVO>> currentUserMenuTree() {
@@ -40,8 +48,13 @@ public class SysMenuController {
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAuthority('system:menu:query')")
+    @PreAuthorize("hasAnyAuthority('system:menu:query', 'system:menu:edit')")
     public Result<SysMenu> get(@PathVariable("id") Long id) {
+        var actor = com.example.common.utils.SecurityUtils.getLoginUser();
+        if (actor == null || actor.getPermissions() == null
+                || !actor.getPermissions().contains("system:menu:query")) {
+            authorizationScope.checkMenus(List.of(id));
+        }
         return Result.success(menuService.getById(id));
     }
 

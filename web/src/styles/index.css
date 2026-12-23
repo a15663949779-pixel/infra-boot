@@ -155,6 +155,8 @@ textarea {
 }
 
 .page {
+  min-width: 0;
+  width: 100%;
   display: flex;
   flex-direction: column;
   gap: 20px;
@@ -276,6 +278,7 @@ textarea {
 }
 
 .content-section {
+  min-width: 0;
   padding: 22px 24px;
 }
 
@@ -300,6 +303,7 @@ textarea {
 }
 
 .el-dialog {
+  max-width: calc(100vw - 32px);
   border-radius: 18px;
   box-shadow: 0 24px 64px rgba(40, 62, 105, 0.16);
 }
@@ -435,6 +439,9 @@ html.dark .el-table--striped .el-table__body tr.el-table__row--striped td.el-tab
    内联搜索表单
 ========================================================= */
 .content-section .el-form--inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 0;
   margin-bottom: 16px;
   padding-bottom: 16px;
   border-bottom: 1px solid var(--border);
@@ -520,9 +527,10 @@ html.dark .admin-main::-webkit-scrollbar-thumb:hover {
 /* =========================================================
    操作按钮组
 ========================================================= */
-.page-title > div:last-child {
+.page-title > div + div {
   display: flex;
   gap: 8px;
+  flex-wrap: wrap;
 }
 
 @media (max-width: 960px) {
@@ -548,4 +556,17 @@ html.dark .admin-main::-webkit-scrollbar-thumb:hover {
   .overview-grid {
     grid-template-columns: 1fr;
   }
+}
+
+@media (max-width: 600px) {
+  .content-section { padding: 16px; border-radius: 12px; }
+  .content-section .el-form--inline .el-form-item { max-width: 100%; }
+  .content-section .el-date-editor { max-width: 100%; }
+  .el-dialog { --el-dialog-margin-top: 6vh; padding: 16px; }
+  .el-dialog__body { padding-left: 0; padding-right: 0; }
+  .el-descriptions__cell { overflow-wrap: anywhere; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page, .stat-card, .theme-toggle { animation: none; transition: none; }
+  html { scroll-behavior: auto; }
 }

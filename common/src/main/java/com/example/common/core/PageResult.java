@@ -8,6 +8,7 @@ import lombok.NoArgsConstructor;
 import java.io.Serializable;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Function;
 
 @Data
 @NoArgsConstructor
@@ -29,8 +30,14 @@ public class PageResult<T> implements Serializable {
         return new PageResult<>(
                 page.getTotal(),
                 page.getRecords(),
-                (int) page.getCurrent(),
+                page.getTotal() == 0 ? 1 : (int) page.getCurrent(),
                 (int) page.getSize()
         );
+    }
+
+    public static <S, T> PageResult<T> build(IPage<S> page, Function<S, T> mapper) {
+        if (page == null) return new PageResult<>(0L, Collections.emptyList(), 1, 10);
+        return new PageResult<>(page.getTotal(), page.getRecords().stream().map(mapper).toList(),
+                page.getTotal() == 0 ? 1 : (int) page.getCurrent(), (int) page.getSize());
     }
 }

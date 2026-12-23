@@ -4,7 +4,7 @@
     <!-- =====================================================
          动态视频背景
     ====================================================== -->
-    <video class="video-background" autoplay loop muted playsinline>
+    <video v-if="!reduceMotion" class="video-background" autoplay loop muted playsinline aria-hidden="true">
       <source src="/login-bg-waves.mp4" type="video/mp4" />
     </video>
 
@@ -31,15 +31,11 @@
             <div class="logo-wrapper">
               <div class="logo-halo"></div>
 
-              <img
-                class="logo"
-                src="https://api.iconify.design/logos:vue.svg"
-                alt="Logo"
-              />
+              <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><path d="M7 7h7v18H7zM18 7h7v7h-7zM18 18h7v7h-7z" fill="#4a79f0" /></svg>
             </div>
 
             <span class="brand-name">
-              [Project Name]
+              InfraBoot
             </span>
           </div>
 
@@ -115,7 +111,7 @@
           :rules="loginRules"
           size="large"
           class="login-form"
-          @keyup.enter="handleLogin"
+          @submit.prevent="handleLogin"
         >
 
           <!-- 用户名 -->
@@ -124,6 +120,8 @@
             <el-input
               v-model.trim="loginForm.username"
               placeholder="用户名 / 工号"
+              autocomplete="username"
+              aria-label="用户名"
               :prefix-icon="User"
               clearable
             />
@@ -137,46 +135,11 @@
               v-model="loginForm.password"
               type="password"
               placeholder="登录密码"
+              autocomplete="current-password"
+              aria-label="登录密码"
               :prefix-icon="Lock"
               show-password
             />
-
-          </el-form-item>
-
-          <!-- 验证码 -->
-          <el-form-item
-            prop="captcha"
-            class="captcha-item"
-          >
-
-            <div class="captcha-box">
-
-              <el-input
-                v-model.trim="loginForm.captcha"
-                placeholder="验证码"
-                :prefix-icon="Key"
-                maxlength="4"
-              />
-
-              <div
-                class="captcha-img"
-                @click="refreshCaptcha"
-                title="点击刷新验证码"
-              >
-
-                <img
-                  v-if="captchaUrl"
-                  :src="captchaUrl"
-                  alt="验证码"
-                />
-
-                <span v-else>
-                  加载中
-                </span>
-
-              </div>
-
-            </div>
 
           </el-form-item>
 
@@ -190,6 +153,7 @@
             <el-link
               type="primary"
               :underline="false"
+              @click="ElMessage.info('请联系系统管理员重置密码')"
             >
               忘记密码？
             </el-link>
@@ -202,7 +166,7 @@
             type="primary"
             size="large"
             :loading="loading"
-            @click="handleLogin"
+            native-type="submit"
           >
 
             <span class="button-text">
@@ -243,155 +207,35 @@
 <script setup>
 import { reactive, ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Lock, User, Key } from '@element-plus/icons-vue'
+import { Lock, User } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '../../stores/user'
 
-const router = useRouter()
-const route = useRoute()
-const userStore = useUserStore()
-
-const loginFormRef = ref(null)
-const loading = ref(false)
-const captchaUrl = ref('')
-const captchaUuid = ref('')
-
-
-/* =========================================================
-   登录表单数据
-========================================================= */
-const loginForm = reactive({
-  username: '',
-  password: '',
-  captcha: '',
-  rememberMe: false,
-  uuid: ''
-})
-
-
+const router = useRouter(), route = useRoute(), userStore = useUserStore()
+const loginFormRef = ref(null), loading = ref(false)
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+const loginForm = reactive({ username: '', password: '', rememberMe: false })
 const loginRules = {
-
-  username: [
-    {
-      required: true,
-      message: '请输入用户名',
-      trigger: 'blur'
-    }
-  ],
-
-  password: [
-    {
-      required: true,
-      message: '请输入登录密码',
-      trigger: 'blur'
-    }
-  ],
-
-  captcha: [
-    {
-      required: true,
-      message: '请输入验证码',
-      trigger: 'blur'
-    }
-  ]
-
+  username: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
+  password: [{ required: true, message: '请输入登录密码', trigger: 'blur' }]
 }
-
-
-/* =========================================================
-   初始化
-========================================================= */
 onMounted(() => {
-  initRememberMe()
-  refreshCaptcha()
+  const remembered = localStorage.getItem('login_username')
+  if (remembered) { loginForm.username = remembered; loginForm.rememberMe = true }
 })
-
-
-function initRememberMe() {
-
-  const rememberedUsername =
-    localStorage.getItem('login_username')
-
-  if (rememberedUsername) {
-
-    loginForm.username =
-      rememberedUsername
-
-    loginForm.rememberMe =
-      true
-  }
-}
-
-
-/* =========================================================
-   验证码
-========================================================= */
-async function refreshCaptcha() {
-
-  captchaUrl.value =
-    `https://dummyimage.com/120x40/e2e8f0/64748b&text=${Math.floor(
-      1000 + Math.random() * 9000
-    )}`
-
-  captchaUuid.value =
-    'mock-uuid-' + Date.now()
-}
-
-
-/* =========================================================
-   登录逻辑
-========================================================= */
 async function handleLogin() {
-
-  if (!loginFormRef.value) return
-
+  if (loading.value || !await loginFormRef.value?.validate().catch(() => false)) return
+  loading.value = true
   try {
-
-    await loginFormRef.value.validate()
-
-    loading.value = true
-
-    loginForm.uuid =
-      captchaUuid.value
-
-    await userStore.loginByPassword(
-      loginForm
-    )
-
-    if (loginForm.rememberMe) {
-
-      localStorage.setItem(
-        'login_username',
-        loginForm.username
-      )
-
-    } else {
-
-      localStorage.removeItem(
-        'login_username'
-      )
-    }
-
-    ElMessage.success(
-      '登录成功'
-    )
-
-    router.replace(
-      route.query.redirect ||
-      '/dashboard'
-    )
-
-  } catch (error) {
-
-    if (error?.message) {
-
-      loginForm.captcha = ''
-
-      refreshCaptcha()
-    }
-
+    await userStore.loginByPassword({ username: loginForm.username, password: loginForm.password })
+    if (loginForm.rememberMe) localStorage.setItem('login_username', loginForm.username)
+    else localStorage.removeItem('login_username')
+    ElMessage.success('登录成功')
+    const redirect = route.query.redirect
+    await router.replace(typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//') ? redirect : '/')
+  } catch {
+    // The request interceptor displays authentication failures.
   } finally {
-
     loading.value = false
   }
 }
@@ -408,9 +252,9 @@ async function handleLogin() {
   position: relative;
 
   width: 100vw;
-  height: 100vh;
-
-  overflow: hidden;
+  height: 100dvh;
+  min-height: 560px;
+  overflow: auto;
 
   display: flex;
 
@@ -1302,96 +1146,6 @@ async function handleLogin() {
 .login-form :deep(.el-input__prefix-inner) {
 
   color: #94a2b8;
-}
-
-
-/* =========================================================
-   验证码
-========================================================= */
-.captcha-box {
-
-  width: 100%;
-
-  display: flex;
-
-  gap: 12px;
-}
-
-
-.captcha-box .el-input {
-
-  flex: 1;
-}
-
-
-.captcha-img {
-
-  flex:
-    0 0 110px;
-
-  height: 48px;
-
-  display: flex;
-
-  align-items: center;
-  justify-content: center;
-
-  overflow: hidden;
-
-  border-radius: 12px;
-
-  border:
-    1px solid
-    rgba(215, 223, 236, 0.90);
-
-  background:
-    rgba(249, 250, 253, 0.68);
-
-  cursor: pointer;
-
-  transition:
-    all 0.25s ease;
-}
-
-
-.captcha-img:hover {
-
-  transform:
-    translateY(-2px);
-
-  background:
-    rgba(255, 255, 255, 0.84);
-
-  box-shadow:
-    0 8px 20px
-    rgba(60, 90, 140, 0.07);
-}
-
-
-.captcha-img img {
-
-  width: 100%;
-  height: 100%;
-
-  object-fit: cover;
-
-  transition:
-    transform 0.3s ease;
-}
-
-
-.captcha-img:hover img {
-
-  transform:
-    scale(1.05);
-}
-
-
-.captcha-img span {
-
-  color: #9aa4b3;
-
-  font-size: 12px;
 }
 
 

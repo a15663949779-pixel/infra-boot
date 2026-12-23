@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.example.system.domain.entity.SysOperLog;
+import com.example.system.domain.dto.OperLogQueryDTO;
 import com.example.system.log.AuditSanitizer;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
@@ -25,7 +26,7 @@ class OperLogSecurityTest {
         record.setJsonResult("{\"accessToken\":\"legacy-token");
         Page<SysOperLog> page = new Page<>(); page.setRecords(List.of(record));
         doReturn(page).when(service).page(any(Page.class), any());
-        SysOperLog result = service.listLogs(null, null, null, null, null, null, 1, 10).getRecords().get(0);
+        SysOperLog result = service.listLogs(new OperLogQueryDTO()).getList().get(0);
         assertFalse(result.getOperParam().contains("old-secret"));
         assertFalse(result.getOperParam().contains("new-secret"));
         assertFalse(result.getJsonResult().contains("legacy-token"));

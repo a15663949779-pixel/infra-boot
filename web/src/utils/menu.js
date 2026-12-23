@@ -67,3 +67,19 @@ export function countMenuItems(menus) {
   })
   return count
 }
+
+// Selecting a button requires its page and directory, never its siblings.
+export function withMenuAncestors(ids, menus) {
+  const parents = new Map(menus.map((menu) => [menu.id, menu.parentId]))
+  const selected = new Set(ids)
+  ids.forEach((id) => {
+    const seen = new Set([id])
+    let parent = parents.get(id)
+    while (parent && parents.has(parent) && !seen.has(parent)) {
+      seen.add(parent)
+      selected.add(parent)
+      parent = parents.get(parent)
+    }
+  })
+  return [...selected]
+}

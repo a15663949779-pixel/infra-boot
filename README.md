@@ -1,4 +1,6 @@
-# Vibe Admin
+# InfraBoot
+
+首次使用请阅读 [InfraBoot 使用指南](docs/getting-started.md)，其中包含功能范围、环境准备、初始化、启动和二次开发说明。
 
 Java 17 + Spring Boot 3 + Spring Security + JWT + MyBatis-Plus + MySQL + Redis + Vue 3 + Vite + Element Plus 后台管理脚手架。
 
@@ -16,9 +18,11 @@ Java 17 + Spring Boot 3 + Spring Security + JWT + MyBatis-Plus + MySQL + Redis +
 
 ## 启动后端
 
+在仓库根目录构建并启动：
+
 ```bash
-cd admin
-mvn spring-boot:run
+mvn clean verify
+java -jar admin/target/admin-1.0.0.jar
 ```
 
 后端默认地址：`http://localhost:8080/api`
@@ -35,6 +39,8 @@ npm run dev
 
 ## 常用接口
 
+管理列表的统一请求参数、响应格式及排序规则见 [系统分页约定](docs/pagination.md)。
+
 - `POST /api/auth/login`
 - `POST /api/auth/logout`
 - `GET /api/system/user/profile`
@@ -42,3 +48,9 @@ npm run dev
 - `GET /api/system/user`
 - `GET /api/system/role`
 - `GET /api/system/menu`
+
+机构模块与公共机构树的使用方式见 [机构模块说明](docs/organization.md)。已有数据库启动后自动执行增量初始化，无需重建基础表。
+
+生产环境变量、可执行 JAR 和反向代理配置见 [构建与部署](docs/deployment.md)。
+
+本轮修复范围、性能对比及回归方法见 [系统优化记录（2026-10-24）](docs/system-optimization-2026-10-24.md)。

@@ -1,6 +1,6 @@
 package com.example.system.controller;
 
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.example.common.core.PageResult;
 import com.example.common.annotation.Log;
 import com.example.common.core.Result;
 import com.example.common.enums.BusinessType;
@@ -64,9 +64,8 @@ public class SysFileController {
 
     @GetMapping("/list")
     @PreAuthorize("@ss.hasPermi('system:file:list')")
-    public Result<Page<SysFileVO>> list(FileQueryDTO queryDTO) {
-        Page<SysFileVO> page = sysFileService.list(queryDTO);
-        return Result.success(page);
+    public Result<PageResult<SysFileVO>> list(FileQueryDTO queryDTO) {
+        return Result.success(sysFileService.list(queryDTO));
     }
 
     @GetMapping("/{fileId}")
@@ -93,8 +92,7 @@ public class SysFileController {
 
     @GetMapping("/cleanup/logs")
     @PreAuthorize("@ss.hasPermi('system:file:cleanup')")
-    public Result<Page<SysFileCleanupLogVO>> cleanupLogs(CleanupLogQueryDTO queryDTO) {
-        Page<SysFileCleanupLogVO> page = fileCleanupService.listCleanupLogs(queryDTO);
-        return Result.success(page);
+    public Result<PageResult<SysFileCleanupLogVO>> cleanupLogs(CleanupLogQueryDTO queryDTO) {
+        return Result.success(fileCleanupService.listCleanupLogs(queryDTO));
     }
 }

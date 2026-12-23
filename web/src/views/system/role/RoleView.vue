@@ -5,7 +5,7 @@
         <span>System</span>
         <h1>角色管理</h1>
       </div>
-      <el-button type="primary" :icon="Plus" @click="openCreate" round>新增角色</el-button>
+      <el-button v-if="can('system:role:add')" type="primary" :icon="Plus" @click="openCreate" round>新增角色</el-button>
     </div>
 
     <section class="content-section">
@@ -47,10 +47,10 @@
         <el-table-column prop="createTime" label="创建时间" min-width="170" />
         <el-table-column label="操作" fixed="right" width="160">
           <template #default="{ row }">
-            <el-button link type="primary" @click="openEdit(row)">
+            <el-button v-if="can('system:role:edit')" link type="primary" @click="openEdit(row)">
               <el-icon><Edit /></el-icon>编辑
             </el-button>
-            <el-button link type="danger" @click="remove(row)">
+            <el-button v-if="can('system:role:delete') && row.id !== 1" link type="danger" @click="remove(row)">
               <el-icon><Delete /></el-icon>删除
             </el-button>
           </template>
@@ -86,6 +86,7 @@
               ref="treeRef"
               :data="menuTree"
               show-checkbox
+              check-strictly
               node-key="id"
               default-expand-all
               :props="{ label: 'menuName', children: 'children' }"
@@ -103,17 +104,25 @@
 
 <script setup>
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { Plus, Search, Refresh, Edit, Delete } from '@element-plus/icons-vue'
 import { menuApi, roleApi } from '../../../api/system'
-import { buildTreeFromFlat } from '../../../utils/menu'
+import { buildTreeFromFlat, withMenuAncestors } from '../../../utils/menu'
 import { useDict } from '../../../hooks/useDict'
 import DictTag from '../../../components/DictTag/index.vue'
 import Pagination from '../../../components/Pagination/index.vue'
+import { useLatestTask } from '../../../hooks/useLatestTask'
+import { usePermission } from '../../../hooks/usePermission'
+import { confirmAction } from '../../../utils/confirm'
+import { useUserStore } from '../../../stores/user'
 
 const dicts = useDict('sys_normal_disable')
 
-const loading = ref(false)
+const listTask = useLatestTask()
+const detailTask = useLatestTask()
+const loading = listTask.pending
+const can = usePermission()
+const userStore = useUserStore()
 const saving = ref(false)
 const dialogVisible = ref(false)
 const roles = ref([])
@@ -154,18 +163,16 @@ function assignForm(data) {
 }
 
 async function loadData() {
-  loading.value = true
-  try {
-    const res = await roleApi.list(queryParams)
+  return listTask.run(() => roleApi.list({ ...queryParams }), (res) => {
     roles.value = res.list || []
+    queryParams.pageNum = res.total ? res.pageNum : 1
+    queryParams.pageSize = res.pageSize
     total.value = res.total || 0
-  } finally {
-    loading.value = false
-  }
+  })
 }
 
 async function loadMenus() {
-  menus.value = await menuApi.list() || []
+  menus.value = await menuApi.options() || []
 }
 
 function handleQuery() {
@@ -181,26 +188,30 @@ function resetQuery() {
   loadData()
 }
 
-function openCreate() {
-  assignForm(defaultForm())
-  dialogVisible.value = true
-  nextTick(() => treeRef.value?.setCheckedKeys([]))
+async function openCreate() {
+  await detailTask.run(loadMenus, async () => {
+    assignForm(defaultForm())
+    dialogVisible.value = true
+    await nextTick()
+    treeRef.value?.setCheckedKeys([])
+  })
 }
 
 async function openEdit(row) {
-  const [detail, menuIds] = await Promise.all([roleApi.detail(row.id), roleApi.menus(row.id)])
-  assignForm({ ...detail, menuIds: menuIds || [] })
-  dialogVisible.value = true
-  nextTick(() => treeRef.value?.setCheckedKeys(form.menuIds))
+  await detailTask.run(() => Promise.all([roleApi.detail(row.id), roleApi.menus(row.id), loadMenus()]), async ([detail, menuIds]) => {
+    assignForm({ ...detail, menuIds: menuIds || [] })
+    dialogVisible.value = true
+    await nextTick()
+    treeRef.value?.setCheckedKeys(form.menuIds)
+  })
 }
 
 async function submit() {
-  await formRef.value.validate()
+  if (saving.value || !await formRef.value.validate().catch(() => false)) return
   saving.value = true
   try {
     const checked = treeRef.value.getCheckedKeys()
-    const halfChecked = treeRef.value.getHalfCheckedKeys()
-    const payload = { ...form, menuIds: [...new Set([...checked, ...halfChecked])] }
+    const payload = { ...form, menuIds: withMenuAncestors(checked, menus.value) }
     if (payload.id) {
       await roleApi.update(payload)
     } else {
@@ -208,6 +219,7 @@ async function submit() {
     }
     ElMessage.success('保存成功')
     dialogVisible.value = false
+    await userStore.refreshAuthorization()
     await loadData()
   } finally {
     saving.value = false
@@ -215,14 +227,14 @@ async function submit() {
 }
 
 async function remove(row) {
-  await ElMessageBox.confirm(`确认删除角色「${row.roleName}」？`, '删除确认', { type: 'warning' })
+  if (!await confirmAction(`确认删除角色「${row.roleName}」？`)) return
   await roleApi.remove(row.id)
   ElMessage.success('删除成功')
+  await userStore.refreshAuthorization()
   await loadData()
 }
 
 onMounted(() => {
-  loadMenus()
   loadData()
 })
 </script>

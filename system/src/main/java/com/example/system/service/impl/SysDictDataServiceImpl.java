@@ -1,8 +1,8 @@
 package com.example.system.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.example.common.core.PageResult;
+import com.example.system.domain.dto.DictDataQueryDTO;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.example.common.core.CacheConstants;
 import com.example.system.domain.entity.SysDictData;
@@ -11,14 +11,17 @@ import com.example.system.service.SysDictDataService;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
-import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
+import org.springframework.dao.DataAccessException;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import java.time.Duration;
 
+import java.util.Map;
 import java.util.List;
 
 @Slf4j
@@ -28,40 +31,48 @@ public class SysDictDataServiceImpl extends ServiceImpl<SysDictDataMapper, SysDi
 
     private final StringRedisTemplate stringRedisTemplate;
     private final ObjectMapper objectMapper;
+    private static final String GLOBAL_REVISION = CacheConstants.SYS_DICT_KEY + "revision:global";
+    private static final String TYPE_REVISION = CacheConstants.SYS_DICT_KEY + "revision:type:";
+    private static final Duration CACHE_TTL = Duration.ofMinutes(5);
 
     @Override
-    public IPage<SysDictData> listPage(Page<SysDictData> page, String dictType, String dictLabel, Integer status) {
+    public PageResult<SysDictData> listPage(DictDataQueryDTO query) {
         LambdaQueryWrapper<SysDictData> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(StringUtils.hasText(dictType), SysDictData::getDictType, dictType)
-               .like(StringUtils.hasText(dictLabel), SysDictData::getDictLabel, dictLabel)
-               .eq(status != null, SysDictData::getStatus, status)
-               .orderByAsc(SysDictData::getDictSort);
-        return this.page(page, wrapper);
+        wrapper.eq(StringUtils.hasText(query.getDictType()), SysDictData::getDictType, query.getDictType())
+               .like(StringUtils.hasText(query.getDictLabel()), SysDictData::getDictLabel, query.getDictLabel())
+               .eq(query.getStatus() != null, SysDictData::getStatus, query.getStatus())
+               .orderByAsc(SysDictData::getDictSort).orderByAsc(SysDictData::getDictCode);
+        return PageResult.build(this.page(query.toPage(Map.of(
+                "dictCode", "dict_code", "dictSort", "dict_sort",
+                "dictLabel", "dict_label", "createTime", "create_time")), wrapper));
     }
 
     @Override
     public List<SysDictData> selectDictDataByType(String dictType) {
-        String cacheKey = CacheConstants.SYS_DICT_KEY + dictType;
-        String cacheJson = stringRedisTemplate.opsForValue().get(cacheKey);
-        if (StringUtils.hasText(cacheJson)) {
-            try {
+        if (!StringUtils.hasText(dictType) || dictType.length() > 100) return List.of();
+        // A transaction may hold an older database snapshot than the current cache revision.
+        if (TransactionSynchronizationManager.isActualTransactionActive()) return baseMapper.selectEnabledByType(dictType);
+        String cacheKey = null;
+        try {
+            List<String> revisions = stringRedisTemplate.opsForValue().multiGet(List.of(GLOBAL_REVISION, TYPE_REVISION + dictType));
+            String global = revisions == null || revisions.get(0) == null ? "0" : revisions.get(0);
+            String type = revisions == null || revisions.get(1) == null ? "0" : revisions.get(1);
+            cacheKey = CacheConstants.SYS_DICT_KEY + "data:" + global + ":" + type + ":" + dictType;
+            String cacheJson = stringRedisTemplate.opsForValue().get(cacheKey);
+            if (StringUtils.hasText(cacheJson)) {
                 return objectMapper.readValue(cacheJson, new TypeReference<List<SysDictData>>() {});
-            } catch (JsonProcessingException e) {
-                log.warn("字典缓存反序列化失败，将重新查询数据库: {}", dictType, e);
             }
+        } catch (DataAccessException | JsonProcessingException e) {
+            log.warn("字典缓存不可用，回退数据库: {}", dictType);
         }
 
-        List<SysDictData> dbList = this.lambdaQuery()
-                .eq(SysDictData::getDictType, dictType)
-                .eq(SysDictData::getStatus, 1)
-                .orderByAsc(SysDictData::getDictSort)
-                .list();
-
-        if (!CollectionUtils.isEmpty(dbList)) {
+        List<SysDictData> dbList = baseMapper.selectEnabledByType(dictType);
+        if (cacheKey != null) {
             try {
-                stringRedisTemplate.opsForValue().set(cacheKey, objectMapper.writeValueAsString(dbList));
-            } catch (JsonProcessingException e) {
-                log.warn("字典缓存序列化失败: {}", dictType, e);
+                // Empty dictionaries are cached too; stale readers can only fill their old revision.
+                stringRedisTemplate.opsForValue().set(cacheKey, objectMapper.writeValueAsString(dbList), CACHE_TTL);
+            } catch (DataAccessException | JsonProcessingException e) {
+                log.warn("字典缓存写入失败: {}", dictType);
             }
         }
         return dbList;
@@ -69,14 +80,26 @@ public class SysDictDataServiceImpl extends ServiceImpl<SysDictDataMapper, SysDi
 
     @Override
     public void clearDictCache(String dictType) {
-        stringRedisTemplate.delete(CacheConstants.SYS_DICT_KEY + dictType);
+        if (StringUtils.hasText(dictType)) afterCommit(() -> stringRedisTemplate.opsForValue().increment(TYPE_REVISION + dictType));
     }
 
     @Override
     public void clearAllCache() {
-        var keys = stringRedisTemplate.keys(CacheConstants.SYS_DICT_KEY + "*");
-        if (!CollectionUtils.isEmpty(keys)) {
-            stringRedisTemplate.delete(keys);
+        // O(1) invalidation; obsolete entries expire naturally instead of blocking Redis with KEYS.
+        afterCommit(() -> stringRedisTemplate.opsForValue().increment(GLOBAL_REVISION));
+    }
+
+    private void afterCommit(Runnable action) {
+        Runnable safe = () -> {
+            try { action.run(); }
+            catch (DataAccessException ex) { log.error("字典缓存刷新失败，缓存将在五分钟内过期"); }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override public void afterCommit() { safe.run(); }
+            });
+        } else {
+            safe.run();
         }
     }
 }

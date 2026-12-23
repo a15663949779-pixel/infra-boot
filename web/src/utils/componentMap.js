@@ -1,4 +1,6 @@
 const componentMap = {
+  'system/org/index': () => import('../views/system/org/OrgView.vue'),
+  'system/org-post/index': () => import('../views/system/org-post/OrgPostView.vue'),
   'dashboard/DashboardView': () => import('../views/dashboard/DashboardView.vue'),
   'dashboard/OperationDashboard': () => import('../views/dashboard/OperationDashboard.vue'),
   'system/user/index': () => import('../views/system/user/UserView.vue'),

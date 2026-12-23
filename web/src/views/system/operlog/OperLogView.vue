@@ -6,8 +6,8 @@
         <h1>操作日志</h1>
       </div>
       <div>
-        <el-button type="danger" :icon="Delete" :disabled="!selectedIds.length" @click="handleBatchDelete" round>删除选中</el-button>
-        <el-button type="danger" plain :icon="Delete" @click="handleClean" round>清空日志</el-button>
+        <el-button v-if="can('system:operlog:remove')" type="danger" :icon="Delete" :disabled="!selectedIds.length" @click="handleBatchDelete" round>删除选中</el-button>
+        <el-button v-if="can('system:operlog:remove')" type="danger" plain :icon="Delete" @click="handleClean" round>清空日志</el-button>
       </div>
     </div>
 
@@ -73,17 +73,12 @@
         </el-table-column>
       </el-table>
 
-      <div class="pagination-wrapper">
-        <el-pagination
-          v-model:current-page="queryParams.pageNum"
-          v-model:page-size="queryParams.pageSize"
-          :page-sizes="[10, 20, 50, 100]"
-          :total="total"
-          layout="total, sizes, prev, pager, next, jumper"
-          @size-change="fetchList"
-          @current-change="fetchList"
-        />
-      </div>
+      <Pagination
+        v-model:pageNum="queryParams.pageNum"
+        v-model:pageSize="queryParams.pageSize"
+        :total="total"
+        @pagination="fetchList"
+      />
     </section>
 
     <el-dialog v-model="detailVisible" title="日志详情" width="700px" destroy-on-close>
@@ -120,15 +115,21 @@
 
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { Search, Refresh, Delete, View } from '@element-plus/icons-vue'
 import { operLogApi } from '../../../api/system'
 import { useDict } from '../../../hooks/useDict'
 import DictTag from '../../../components/DictTag/index.vue'
+import Pagination from '../../../components/Pagination/index.vue'
+import { useLatestTask } from '../../../hooks/useLatestTask'
+import { usePermission } from '../../../hooks/usePermission'
+import { confirmAction } from '../../../utils/confirm'
 
 const dicts = useDict('sys_oper_business_type', 'sys_success_fail')
 
-const loading = ref(false)
+const listTask = useLatestTask()
+const loading = listTask.pending
+const can = usePermission()
 const logList = ref([])
 const total = ref(0)
 const selectedIds = ref([])
@@ -152,9 +153,7 @@ onMounted(() => {
 })
 
 async function fetchList() {
-  loading.value = true
-  try {
-    const params = { ...queryParams }
+  const params = { ...queryParams }
     if (dateRange.value && dateRange.value.length === 2) {
       params.beginTime = dateRange.value[0]
       params.endTime = dateRange.value[1]
@@ -162,12 +161,13 @@ async function fetchList() {
       params.beginTime = ''
       params.endTime = ''
     }
-    const res = await operLogApi.list(params)
-    logList.value = res.records
+    return listTask.run(() => operLogApi.list(params), (res) => {
+    logList.value = res.list || []
+    queryParams.pageNum = res.total ? res.pageNum : 1
+    queryParams.pageSize = res.pageSize
+    selectedIds.value = []
     total.value = Number(res.total)
-  } finally {
-    loading.value = false
-  }
+  })
 }
 
 function handleQuery() {
@@ -190,16 +190,17 @@ function handleSelectionChange(rows) {
 
 async function handleBatchDelete() {
   if (!selectedIds.value.length) return
-  await ElMessageBox.confirm(`确认删除选中的 ${selectedIds.value.length} 条日志？`, '提示', { type: 'warning' })
+  if (!await confirmAction(`确认删除选中的 ${selectedIds.value.length} 条日志？`)) return
   await operLogApi.remove(selectedIds.value.join(','))
   ElMessage.success('删除成功')
   fetchList()
 }
 
 async function handleClean() {
-  await ElMessageBox.confirm('确认清空所有操作日志？此操作不可恢复！', '警告', { type: 'warning' })
+  if (!await confirmAction('确认清空所有操作日志？此操作不可恢复！', '清空确认')) return
   await operLogApi.clean()
   ElMessage.success('清空成功')
+  queryParams.pageNum = 1
   fetchList()
 }
 

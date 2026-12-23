@@ -10,6 +10,7 @@ export const userApi = {
 }
 
 export const roleApi = {
+  options: () => request.get('/system/role/options'),
   list: (params) => request.get('/system/role', { params }),
   all: () => request.get('/system/role/all'),
   detail: (id) => request.get(`/system/role/${id}`),
@@ -20,6 +21,7 @@ export const roleApi = {
 }
 
 export const menuApi = {
+  options: () => request.get('/system/menu/options'),
   list: () => request.get('/system/menu'),
   detail: (id) => request.get(`/system/menu/${id}`),
   create: (data) => request.post('/system/menu', data),

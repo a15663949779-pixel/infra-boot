@@ -1,8 +1,8 @@
 package com.example.system.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.core.metadata.IPage;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.example.common.core.PageResult;
+import com.example.system.domain.dto.DictTypeQueryDTO;
 import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
 import com.example.system.domain.entity.SysDictType;
 import com.example.system.mapper.SysDictTypeMapper;
@@ -11,17 +11,21 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import java.util.Map;
+
 @Service
 @RequiredArgsConstructor
 public class SysDictTypeServiceImpl extends ServiceImpl<SysDictTypeMapper, SysDictType> implements SysDictTypeService {
 
     @Override
-    public IPage<SysDictType> listPage(Page<SysDictType> page, String dictName, String dictType, Integer status) {
+    public PageResult<SysDictType> listPage(DictTypeQueryDTO query) {
         LambdaQueryWrapper<SysDictType> wrapper = new LambdaQueryWrapper<>();
-        wrapper.like(StringUtils.hasText(dictName), SysDictType::getDictName, dictName)
-               .like(StringUtils.hasText(dictType), SysDictType::getDictType, dictType)
-               .eq(status != null, SysDictType::getStatus, status)
+        wrapper.like(StringUtils.hasText(query.getDictName()), SysDictType::getDictName, query.getDictName())
+               .like(StringUtils.hasText(query.getDictType()), SysDictType::getDictType, query.getDictType())
+               .eq(query.getStatus() != null, SysDictType::getStatus, query.getStatus())
                .orderByDesc(SysDictType::getDictId);
-        return this.page(page, wrapper);
+        return PageResult.build(this.page(query.toPage(Map.of(
+                "dictId", "dict_id", "dictName", "dict_name",
+                "dictType", "dict_type", "createTime", "create_time")), wrapper));
     }
 }

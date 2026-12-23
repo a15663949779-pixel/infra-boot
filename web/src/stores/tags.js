@@ -10,6 +10,7 @@ export const useTagsStore = defineStore('tags', {
       const exists = this.visitedViews.find((v) => v.path === route.path)
       if (exists) {
         exists.title = route.meta.title
+        exists.fullPath = route.fullPath
         return
       }
       this.visitedViews.push({

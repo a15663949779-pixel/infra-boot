@@ -2,6 +2,7 @@ package com.example.system.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.example.common.core.PageResult;
 import com.example.framework.file.config.FileProperties;
 import com.example.framework.file.manager.FileStorageManager;
 import com.example.framework.file.manager.FileLifecycleCoordinator;
@@ -20,6 +21,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Map;
 import java.nio.file.Files;
 import java.time.LocalDateTime;
 import java.time.Instant;
@@ -190,11 +192,11 @@ public class FileCleanupServiceImpl implements FileCleanupService {
     }
 
     @Override
-    public Page<SysFileCleanupLogVO> listCleanupLogs(CleanupLogQueryDTO queryDTO) {
+    public PageResult<SysFileCleanupLogVO> listCleanupLogs(CleanupLogQueryDTO queryDTO) {
         if (!permissionService.hasPermi("system:file:cleanup")) {
             throw new AccessDeniedException("没有文件清理权限");
         }
-        Page<SysFileCleanupLog> page = new Page<>(queryDTO.getPageNum(), queryDTO.getPageSize());
+        Page<SysFileCleanupLog> page = queryDTO.toPage(Map.of("logId", "log_id", "createTime", "create_time", "executionTime", "execution_time", "status", "status"));
         LambdaQueryWrapper<SysFileCleanupLog> wrapper = new LambdaQueryWrapper<>();
 
         if (queryDTO.getCleanupType() != null && !queryDTO.getCleanupType().isEmpty()) {
@@ -207,14 +209,10 @@ public class FileCleanupServiceImpl implements FileCleanupService {
             wrapper.eq(SysFileCleanupLog::getStatus, queryDTO.getStatus());
         }
 
-        wrapper.orderByDesc(SysFileCleanupLog::getCreateTime);
+        wrapper.orderByDesc(SysFileCleanupLog::getCreateTime).orderByDesc(SysFileCleanupLog::getLogId);
         Page<SysFileCleanupLog> logPage = cleanupLogMapper.selectPage(page, wrapper);
 
-        Page<SysFileCleanupLogVO> voPage = new Page<>(logPage.getCurrent(), logPage.getSize(), logPage.getTotal());
-        voPage.setRecords(logPage.getRecords().stream()
-                .map(this::convertToVO)
-                .collect(Collectors.toList()));
-        return voPage;
+        return PageResult.build(logPage, this::convertToVO);
     }
 
     private void saveLog(String cleanupType, String mode, int scanned, int cleaned, int failed,

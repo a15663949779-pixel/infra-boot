@@ -14,4 +14,6 @@ public interface SysUserMapper extends BaseMapper<SysUser> {
     List<String> selectRoleKeysByUserId(@Param("userId") Long userId);
 
     Set<String> selectPermissionsByUserId(@Param("userId") Long userId);
+    java.util.List<String> selectRoleKeysByRoleIds(@org.apache.ibatis.annotations.Param("roleIds") java.util.List<Long> roleIds);
+    java.util.Set<String> selectPermissionsByRoleIds(@org.apache.ibatis.annotations.Param("roleIds") java.util.List<Long> roleIds);
 }

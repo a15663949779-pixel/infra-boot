@@ -7,6 +7,7 @@
       :layout="layout"
       :page-sizes="pageSizes"
       :total="total"
+      :small="small"
       @size-change="handleSizeChange"
       @current-change="handleCurrentChange"
     />
@@ -14,7 +15,7 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, nextTick } from 'vue'
 
 const props = defineProps({
   total: { required: true, type: Number },
@@ -23,10 +24,12 @@ const props = defineProps({
   pageSizes: { type: Array, default: () => [10, 20, 50, 100] },
   layout: { type: String, default: 'total, sizes, prev, pager, next, jumper' },
   background: { type: Boolean, default: true },
-  hidden: { type: Boolean, default: false }
+  hidden: { type: Boolean, default: false },
+  small: { type: Boolean, default: false }
 })
 
 const emit = defineEmits(['update:pageNum', 'update:pageSize', 'pagination'])
+let pending = false
 
 const currentPage = computed({
   get: () => props.pageNum,
@@ -38,12 +41,21 @@ const currentPageSize = computed({
   set: (val) => emit('update:pageSize', val)
 })
 
-function handleSizeChange(val) {
-  emit('pagination', { pageNum: currentPage.value, pageSize: val })
+function handleSizeChange() {
+  emit('update:pageNum', 1)
+  queuePagination()
 }
 
-function handleCurrentChange(val) {
-  emit('pagination', { pageNum: val, pageSize: currentPageSize.value })
+function handleCurrentChange() {
+  queuePagination()
+}
+
+async function queuePagination() {
+  if (pending) return
+  pending = true
+  await nextTick()
+  pending = false
+  emit('pagination', { pageNum: props.pageNum, pageSize: props.pageSize })
 }
 </script>
 
@@ -56,5 +68,11 @@ function handleCurrentChange(val) {
 
 .pagination-wrapper.hidden {
   display: none;
+}
+
+.pagination-wrapper :deep(.el-pagination) {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
 }
 </style>

@@ -26,4 +26,26 @@
           and m.perms is not null
           and m.perms != ''
     </select>
+
+    <select id="selectRoleKeysByRoleIds" resultType="java.lang.String">
+        select distinct r.role_key
+        from sys_role r
+        where r.id in <foreach collection="roleIds" item="rid" open="(" separator="," close=")">#{rid}</foreach>
+          and r.status = 1
+          and r.deleted = 0
+    </select>
+
+    <select id="selectPermissionsByRoleIds" resultType="java.lang.String">
+        select distinct m.perms
+        from sys_menu m
+        inner join sys_role_menu rm on rm.menu_id = m.id
+        inner join sys_role r on r.id = rm.role_id
+        where r.id in <foreach collection="roleIds" item="rid" open="(" separator="," close=")">#{rid}</foreach>
+          and r.status = 1
+          and r.deleted = 0
+          and m.status = 1
+          and m.deleted = 0
+          and m.perms is not null
+          and m.perms != ''
+    </select>
 </mapper>

@@ -22,10 +22,16 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.util.List;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
 public class SysRoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> implements SysRoleService {
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.example.system.security.EffectiveRoleResolver effectiveRoles;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private java.util.List<com.example.common.security.ReferenceGuard> referenceGuards = java.util.List.of();
 
     private final SysRoleMenuMapper roleMenuMapper;
     private final SysUserRoleMapper userRoleMapper;
@@ -41,7 +47,7 @@ public class SysRoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> impl
 
     @Override
     public PageResult<SysRole> selectRolePage(RoleQueryDTO query) {
-        IPage<SysRole> page = query.toPage();
+        IPage<SysRole> page = query.toPage(Map.of("id", "id", "roleName", "role_name", "roleKey", "role_key", "sort", "sort", "createTime", "create_time"));
         LambdaQueryWrapper<SysRole> wrapper = new LambdaQueryWrapper<SysRole>()
                 .like(StringUtils.hasText(query.getRoleName()), SysRole::getRoleName, query.getRoleName())
                 .like(StringUtils.hasText(query.getRoleKey()), SysRole::getRoleKey, query.getRoleKey())
@@ -55,6 +61,7 @@ public class SysRoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> impl
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void saveRole(RoleSaveDTO dto) {
+        referenceGuards.forEach(com.example.common.security.ReferenceGuard::lock);
         authorizationScope.checkRoleKey(dto.getRoleKey());
         authorizationScope.checkMenus(dto.getMenuIds());
         SysRole role = new SysRole();
@@ -67,6 +74,7 @@ public class SysRoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> impl
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void updateRole(RoleSaveDTO dto) {
+        referenceGuards.forEach(com.example.common.security.ReferenceGuard::lock);
         authorizationScope.checkRole(dto.getId());
         authorizationScope.checkRoleKey(dto.getRoleKey());
         authorizationScope.checkMenus(dto.getMenuIds());
@@ -86,7 +94,9 @@ public class SysRoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> impl
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void deleteRole(Long id) {
+        referenceGuards.forEach(com.example.common.security.ReferenceGuard::lock);
         authorizationScope.checkDeleteRole(id);
+        referenceGuards.forEach(g -> g.role(id));
         removeById(id);
         roleMenuMapper.delete(new LambdaQueryWrapper<SysRoleMenu>().eq(SysRoleMenu::getRoleId, id));
         userRoleMapper.delete(new LambdaQueryWrapper<SysUserRole>().eq(SysUserRole::getRoleId, id));
@@ -97,7 +107,7 @@ public class SysRoleServiceImpl extends ServiceImpl<SysRoleMapper, SysRole> impl
         if (menuIds == null || menuIds.isEmpty()) {
             return;
         }
-        menuIds.forEach(menuId -> {
+        menuIds.stream().distinct().forEach(menuId -> {
             SysRoleMenu roleMenu = new SysRoleMenu();
             roleMenu.setRoleId(roleId);
             roleMenu.setMenuId(menuId);

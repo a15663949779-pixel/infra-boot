@@ -28,6 +28,14 @@ import java.util.List;
 public class SysRoleController {
 
     private final SysRoleService roleService;
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.example.system.security.AuthorizationScope authorizationScope;
+
+    @GetMapping("/options")
+    @PreAuthorize("hasAnyAuthority('system:user:add', 'system:user:edit')")
+    public Result<List<SysRole>> options() {
+        return Result.success(authorizationScope.assignableRoles(roleService.list()));
+    }
 
     @GetMapping
     @PreAuthorize("hasAuthority('system:role:list')")
@@ -42,14 +50,16 @@ public class SysRoleController {
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAuthority('system:role:query')")
+    @PreAuthorize("hasAnyAuthority('system:role:query', 'system:role:edit')")
     public Result<SysRole> get(@PathVariable("id") Long id) {
+        checkDetailAccess(id);
         return Result.success(roleService.getById(id));
     }
 
     @GetMapping("/{id}/menus")
-    @PreAuthorize("hasAuthority('system:role:query')")
+    @PreAuthorize("hasAnyAuthority('system:role:query', 'system:role:edit')")
     public Result<List<Long>> menus(@PathVariable("id") Long id) {
+        checkDetailAccess(id);
         return Result.success(roleService.getMenuIds(id));
     }
 
@@ -75,5 +85,13 @@ public class SysRoleController {
     public Result<Void> delete(@PathVariable("id") Long id) {
         roleService.deleteRole(id);
         return Result.success();
+    }
+
+    private void checkDetailAccess(Long id) {
+        var actor = com.example.common.utils.SecurityUtils.getLoginUser();
+        if (actor == null || actor.getPermissions() == null
+                || !actor.getPermissions().contains("system:role:query")) {
+            authorizationScope.checkRole(id);
+        }
     }
 }
